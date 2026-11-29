@@ -1,5 +1,5 @@
 // floorplan [skywith patch] 재발 방지 테스트: 한글 경로가 git 출력에서 "\352\262…"로 이스케이프되지 않아야 한다.
-// 원본을 갱신해 패치가 빠지면 실패한다. 실행: node --test tests/
+// 원본을 갱신해 패치가 빠지면 실패한다. 실행: node --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

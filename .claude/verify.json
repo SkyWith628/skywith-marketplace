@@ -1,1 +1,1 @@
-{ "commands": ["node --test tests/"], "timeoutSec": 120 }
+{ "commands": ["node --test"], "timeoutSec": 120 }

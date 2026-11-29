@@ -1,4 +1,4 @@
-// 훅 테스트: guard-bash(위험한 git 명령 확인)와 verify-stop(완료 전 검증). 실행: node --test tests/
+// 훅 테스트: guard-bash(위험한 git 명령 확인)와 verify-stop(완료 전 검증). 실행: node --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';

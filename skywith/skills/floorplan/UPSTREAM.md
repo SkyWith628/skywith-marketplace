@@ -29,10 +29,10 @@
 |---|---|---|
 | `scripts/lib/common.mjs` `gitRun()` | 모든 git 호출 앞에 `-c core.quotepath=false` 추가 (`[skywith patch]` 주석) | git 기본값은 한글 경로를 `"\352\262\260…"`로 이스케이프한다. 그래서 `recent.mjs`(최근 작업 강조)·`status.mjs`·`refresh.mjs`가 바뀐 파일을 지도 카드와 짝짓지 못했다. 모든 git 호출이 `gitRun()`을 거치므로 이 한 곳으로 전부 고쳐진다 |
 
-재발 방지 테스트: 레포 루트에서 `node --test tests/`. 패치가 빠지면 `tests/floorplan-quotepath.test.mjs`가 실패한다.
+재발 방지 테스트: 레포 루트에서 `node --test`. 패치가 빠지면 `tests/floorplan-quotepath.test.mjs`가 실패한다.
 
 ## 원본 갱신 방법
 1. 원하는 커밋을 받아 `CHECKSUMS.txt`와 `skills/floorplan/` 파일 해시를 대조한다.
 2. 이 폴더를 덮어쓴다(`UPSTREAM.md`·`LICENSE`는 남기고, LICENSE가 바뀌었으면 원본 것으로 교체).
-3. 원본이 이 문제를 고쳤는지 보고, 안 고쳤으면 "우리 패치"를 다시 적용한 뒤 `node --test tests/`로 확인한다.
+3. 원본이 이 문제를 고쳤는지 보고, 안 고쳤으면 "우리 패치"를 다시 적용한 뒤 `node --test`로 확인한다.
 4. `git diff`로 `assets/serve.mjs`의 접속 주소(`fetch`·URL)와 Ask 바의 `--tools`/`--allowedTools`가 바뀌었는지 확인하고, 위 표의 버전·커밋·날짜를 고친다.

@@ -1,4 +1,4 @@
-// 글로 적힌 연결이 깨지지 않았는지 확인한다. 실행: node --test tests/
+// 글로 적힌 연결이 깨지지 않았는지 확인한다. 실행: node --test
 // 규칙·스킬·에이전트 본문은 서로를 이름으로만 가리키므로, 이름을 바꾸거나 파일을 지워도 오류가 나지 않는다.
 // 외부 사본(floorplan, stack-diagram)의 본문은 검사하지 않는다.
 import { test } from 'node:test';
