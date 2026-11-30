@@ -1,6 +1,6 @@
 ---
 name: agent-dashboard
-description: 멀티 에이전트·백그라운드 작업을 실시간으로 보여주는 "에이전트 관제실" 아티팩트를 띄우고, 작업 중 상태를 계속 기록한다. 사용자가 "관제실", "관제실 켜줘", "에이전트 대시보드", "/agent-dashboard"라고 하면 발동. "작업 현황"·"현황 브리핑" 같은 세션 상태 요약 요청은 dgaja이고 이 스킬이 아니다. 서브에이전트(Agent)·세션(start_session)·Workflow를 2개 이상 백그라운드로 돌리기 직전이면 한 줄로 켤지 제안한다. 왼쪽 어드바이저 레일, 위→아래 흐름(리드 → 팀 밴드 → 리드 복귀, 배선·패킷), 결과 목록, 세션 로그·타임라인을 한 화면에 그린다.
+description: 백그라운드 서브에이전트·세션·Workflow 진행을 "에이전트 관제실" 아티팩트에 기록한다. "관제실", "관제실 켜줘", "에이전트 대시보드", "/agent-dashboard"에 발동. "작업 현황"·"현황 브리핑"은 dgaja. 백그라운드 작업 2개 이상을 띄우기 직전이면 켤지 한 줄로 제안한다.
 ---
 
 # 에이전트 관제실 (agent-dashboard)
@@ -70,7 +70,7 @@ description: 멀티 에이전트·백그라운드 작업을 실시간으로 보�
 | 시점 | flush 내용 |
 |---|---|
 | 실행 시작 | `runs/{runId}` 생성 + flush: run(title, goal, status running, startedAt), 리드(`main`, role lead, 내 모델), 어드바이저가 있으면 함께 |
-| 서브에이전트/세션/워크플로 투입 직전 | 새 에이전트들(parent=투입한 쪽, team, status working, task) + `spawn` 이벤트 각각. **투입 프롬프트 끝에 §3-1 보고 문구를 붙인다** |
+| 서브에이전트/세션/워크플로 투입 직전 | 새 에이전트들(parent=투입한 쪽, team, status working, task) + `spawn` 이벤트 각각. **ArtifactData를 쓸 수 있는 에이전트에만** 투입 프롬프트 끝에 §3-1 보고 문구를 붙인다 |
 | 백그라운드 알림 도착(완료/실패) | 해당 에이전트 status done/error, 토큰·도구 수(알림에 있으면) + `result`/`error` 이벤트 + `results` 카드 |
 | SendMessage로 지시/질문 | `msg` 이벤트(from=main, to=대상) |
 | 리드 단계 전환(탐색→구현→검증) | 리드 `now`/`progress` 갱신 + 필요 시 `note` |
@@ -85,7 +85,13 @@ description: 멀티 에이전트·백그라운드 작업을 실시간으로 보�
 비용 가드: 실행당 flush 대략 5~30개, beats는 에이전트당 대략 3~10개(보고마다 도구 호출 1회가 서브에이전트 비용에 더해진다). 단일 작업·서브에이전트 1개짜리 짧은 일에는 쓰지 않는다. db 한도 25,000 문서 — 오래된 실행 정리는 사용자가 원할 때만(삭제는 확인 후).
 
 ## 3-1. 서브에이전트 주기 보고 (beats)
-리드는 백그라운드 작업 중엔 알림이 올 때까지 쉬므로, 중간 진행률은 **서브에이전트가 직접** 쓴다. 서브에이전트도 `ToolSearch` `select:ArtifactData`로 도구를 불러 쓸 수 있다(확인됨).
+리드는 백그라운드 작업 중엔 알림이 올 때까지 쉬므로, 중간 진행률은 **서브에이전트가 직접** 쓴다. 단, 도구가 제한되지 않은 에이전트만 쓸 수 있다. 그런 에이전트(general-purpose·fork처럼 도구가 `*`이거나 리드를 그대로 물려받는 에이전트, start_session 세션)는 `ToolSearch` `select:ArtifactData`로 도구를 불러 쓴다.
+
+**보고 문구를 붙이지 않는 에이전트**: 도구 목록에 `ArtifactData`(또는 그것을 불러올 `ToolSearch`)가 없는 에이전트는 beats를 쓸 수 없다. 이런 에이전트에게 붙이면 기록이 조용히 실패하고, 보고 시도마다 비용만 든다.
+- 해당하는 에이전트: `Explore`, `Plan`, `skywith:verifier`, `skywith:reviewer`. 그 밖에 정의(frontmatter `tools`)나 에이전트 목록의 도구 설명에 ArtifactData·ToolSearch가 빠진 에이전트도 모두 해당한다.
+- 판단이 안 서면 붙이지 않는다. 진행률은 지어내지 않는 것이 원칙이다.
+- 이런 에이전트는 투입 flush에서 `progress`를 생략한다. 그러면 페이지가 불확정 막대와 경과 시간을 보여 준다. 완료 알림이 오면 리드가 done/error를 기록한다.
+- 이 에이전트들의 중간 진행은 기록하지 않는다. 다른 경로(예: Bash로 파일 쓰기)로 우회해 보고하게 하지 않는다.
 
 - 경로: collection `runs/{runId}/beats`, doc_id `b-{agentId}-{n:4자리}`, op `set`(새 문서라 `if_version` 불필요). 추가 전용.
 - 내용: `{"agent": "<id>", "n": 1, "at": <epoch ms>, "progress": 35, "now": "≤40자", "tools": 7}`. `n`은 1부터 1씩. `progress`는 에이전트가 **자기 계획 기준으로** 매긴 값(예: 단계 5개 중 2개 끝 → 40). 완료 보고는 하지 않는다(최대 99, `done`은 리드가 기록).
@@ -93,7 +99,7 @@ description: 멀티 에이전트·백그라운드 작업을 실시간으로 보�
 - 페이지는 beats를 구독해 해당 카드의 진행 막대·%·지금 하는 일을 즉시 갱신한다. 리드가 아직 등록하지 않은 에이전트의 beat는 투입 flush가 도착하면 적용되고, 리드가 done/error로 바꾼 뒤의 beat는 무시된다.
 - 실패해도 본 작업을 멈추지 않는다(보고 실패는 무시하고 계속).
 
-**투입 프롬프트에 붙일 문구** (Agent/start_session/Workflow 프롬프트 끝에 그대로, `<>`만 채움):
+**투입 프롬프트에 붙일 문구** (위 제외 대상이 아닐 때만. Agent/start_session/Workflow 프롬프트 끝에 그대로 붙이고 `<>`만 채움):
 ```
 [관제실 보고] 진행 상황을 주기적으로 기록해라. 먼저 ToolSearch "select:ArtifactData"로 도구를 불러온다.
 ArtifactData action "batch", url "<대시보드 URL>", writes: [{op:"set", collection:"runs/<runId>/beats",
