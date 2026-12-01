@@ -60,3 +60,17 @@
 - 클라우드 세션에는 사용자 범위 플러그인이 적용되지 않는다.
 - 같은 이름의 스킬을 `~/.claude/skills/`나 프로젝트 `.claude/skills/`에 다시 만들면 이중 로드된다.
 - 전역 규칙을 다른 곳(`~/.claude/CLAUDE.md`, 프로젝트 `.claude/CLAUDE.md`)에도 복사해 두면 두 번 로드된다. 규칙은 이 플러그인 한 곳에만 둔다.
+
+## 기기별 추가 설정
+
+
+- 인수인계 폴더: `settings.json`의 `env`에 `HANDOFF_DIR`를 넣으면 `시마이`·`드가자`가 그 폴더에 인수인계 파일을 읽고 씁니다. 기기마다 값이 다릅니다.
+
+  | 기기 | 값 |
+  |---|---|
+  | Windows | `C:\\Users\\<사용자>\\iCloudDrive\\_handoff` (JSON 안에서는 `\\`) |
+  | Mac | `/Users/<사용자>/Library/Mobile Documents/com~apple~CloudDocs/_handoff` |
+
+  설정하지 않으면 스킬이 iCloud 기본 위치를 찾습니다.
+- 갱신: 레포에 푸시하면 자동 갱신이 켜진 기기가 세션 시작 후 최대 10분 안에 받습니다. 바로 받으려면 `claude plugin marketplace update skywith-local` 다음에 `claude plugin update skywith@skywith-local`.
+- 확인: 첫 응답이 역할 태그(`[🏗️ 아키텍트]` 등)로 시작하면 규칙이 들어온 것입니다.
