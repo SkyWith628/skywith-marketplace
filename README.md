@@ -117,5 +117,5 @@ force push가 필요한 날도 있어서 무조건 차단하면 결국 가드를
 
 ## Documentation
 
-- 스킬·에이전트·훅별 설명: [skywith/README.md](skywith/README.md)
+- 스킬·에이전트·훅별 설명과 기기별 추가 설정(`HANDOFF_DIR`, 갱신): [skywith/README.md](skywith/README.md)
 - `skills/floorplan`, `skills/stack-diagram`은 외부 MIT 프로젝트의 사본이며 출처는 각 폴더의 `UPSTREAM.md`에 있습니다.
