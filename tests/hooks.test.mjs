@@ -371,6 +371,82 @@ test('verify: baseline-run이 baseline보다 먼저 돌아도 기준을 남긴�
   assert.match(hook().stderr, /세션 시작 때도 같은 출력으로/);
 });
 
+test('verify: 앞 명령의 기존 실패가 뒤 명령의 새 실패를 가리지 않는다', (t) => {
+  const B = `node -e "process.exit(require('fs').existsSync('b.txt')?1:0)"`;
+  const { repo, hook, g } = makeRepo(t, [SAY, B]);
+  fs.writeFileSync(path.join(repo, 'ok.txt'), 'no\n');
+  g('-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-qam', 'broken');
+  hook('baseline');
+  hook('baseline-run');
+  fs.writeFileSync(path.join(repo, 'a.txt'), '1\n');
+  assert.match(hook().stderr, /모두 세션 시작 때도/); // 기존 실패만 — 한 번 막음
+  fs.writeFileSync(path.join(repo, 'a.txt'), '2\n');
+  assert.equal(hook().status, 0, '같은 기존 실패는 다시 막지 않는다');
+  fs.writeFileSync(path.join(repo, 'b.txt'), 'x\n'); // 뒤 명령을 새로 깨뜨림
+  const r = hook();
+  assert.equal(r.status, 2, '뒤 명령의 새 실패는 막는다');
+  assert.match(r.stderr, /existsSync\('b\.txt'\)/);
+  assert.match(r.stderr, /그 밖에 .* 세션 시작 때와 같은 출력으로/);
+});
+
+test('verify: 출력 앞부분만 바뀐 실패(3000자 넘는 출력)도 새 실패로 본다', (t) => {
+  const LONG = `node -e "const s=require('fs').readFileSync('ok.txt','utf8').trim(); if(s!=='yes'){console.log('bad:'+s+'\\n'+'x'.repeat(5000));process.exit(1)}"`;
+  const { repo, hook, g } = makeRepo(t, [LONG]);
+  fs.writeFileSync(path.join(repo, 'ok.txt'), 'no\n');
+  g('-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-qam', 'broken');
+  hook('baseline');
+  hook('baseline-run');
+  fs.writeFileSync(path.join(repo, 'ok.txt'), 'nope\n');
+  const r = hook();
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /출력이 달라졌다/);
+});
+
+test('verify: 시간 초과는 기존 실패로 보지 않는다', (t) => {
+  const SLOW = `node -e "setTimeout(()=>{},5000)"`;
+  const repo0 = makeRepo(t, [SLOW]);
+  fs.writeFileSync(path.join(repo0.repo, '.claude', 'verify.json'), JSON.stringify({ commands: [SLOW], timeoutSec: 1 }));
+  repo0.g('-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-qam', 'slow');
+  repo0.hook('baseline');
+  repo0.hook('baseline-run');
+  fs.writeFileSync(path.join(repo0.repo, 'a.txt'), '1\n');
+  const first = repo0.hook();
+  assert.equal(first.status, 2);
+  assert.doesNotMatch(first.stderr, /세션 시작 때도/);
+  fs.writeFileSync(path.join(repo0.repo, 'a.txt'), '2\n');
+  assert.equal(repo0.hook().status, 2, '시간 초과는 매번 막는다');
+});
+
+test('verify: session_id가 없으면 기존 실패 구분을 쓰지 않는다', (t) => {
+  const { repo, hook, g } = makeRepo(t, [SAY]);
+  fs.writeFileSync(path.join(repo, 'ok.txt'), 'no\n');
+  g('-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-qam', 'broken');
+  const anon = (mode) =>
+    spawnSync('node', [path.join(hooks, 'verify-stop.js'), ...(mode ? [mode] : [])], {
+      input: JSON.stringify({ cwd: repo }),
+      encoding: 'utf8',
+      env: { ...process.env, CLAUDE_PLUGIN_DATA: path.join(repo, '..', path.basename(repo) + '-data') },
+    });
+  t.after(() => fs.rmSync(path.join(repo, '..', path.basename(repo) + '-data'), { recursive: true, force: true }));
+  anon('baseline');
+  anon('baseline-run');
+  fs.writeFileSync(path.join(repo, 'a.txt'), '1\n');
+  const r = anon();
+  assert.equal(r.status, 2);
+  assert.doesNotMatch(r.stderr, /세션 시작 때도/);
+  void hook;
+});
+
+test('guard-read: glob은 중괄호를 펼쳐 비밀 파일 이름에 실제로 맞춰 본다', () => {
+  const g = require(path.join(hooks, 'guard-read.js'));
+  for (const p of ['*.{pem,ts}', '*.{pem,key}', '**/*.env.local', '*env*', '*env', '.en[v]', 'id_rsa*', 'auth*.json', 'credentials*', '*.env']) {
+    assert.ok(g.secretGlob(p), p);
+  }
+  for (const p of ['.env.{example,sample}', '.env.example*', '.env?', '*.envrc', '**', '*', 'src/**', '[ab].txt', '*.md']) {
+    assert.equal(g.secretGlob(p), null, p);
+  }
+});
+
 test('verify: 실패 지문은 실행 시간·시각을 무시한다', () => {
   const verify = require(path.join(hooks, 'verify-stop.js'));
   const a = verify.failureSig({ command: 'node --test', code: 1, output: '✖ x (4.11ms)\nduration_ms 4639.43\nat 2026-12-03T09:00:01.123Z' });
