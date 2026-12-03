@@ -72,7 +72,7 @@ claude plugin install skywith@skywith-local
 ```mermaid
 flowchart LR
   CC([Claude Code 세션]) -- 세션 시작 --> INJ[규칙 주입]
-  CC -- 도구 호출 직전 --> GUARD[가드<br/>Bash · PowerShell · Read]
+  CC -- 도구 호출 직전 --> GUARD[가드<br/>Bash · PowerShell · Read · Grep]
   CC -- 턴 종료 직전 --> VERIFY[종료 전 검증]
   GUARD -- 공개 여부 조회 --> GH[(GitHub)]
   GUARD -. 위험하면 묻기 .-> CC

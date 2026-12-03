@@ -226,6 +226,36 @@ test('guard-read: 비밀 파일 Read만 묻는다', () => {
   }
 });
 
+test('guard-read: Grep은 비밀 파일 경로나 비밀 파일을 겨냥한 glob일 때만 묻는다', () => {
+  const run = (tool_input, tool_name = 'Grep') =>
+    spawnSync('node', [path.join(hooks, 'guard-read.js')], { input: JSON.stringify({ tool_name, tool_input }), encoding: 'utf8' });
+  const decision = (r) => (r.stdout ? JSON.parse(r.stdout).hookSpecificOutput.permissionDecision : null);
+  for (const ti of [{ pattern: 'KEY', path: '/repo/backend/.env' }, { pattern: 'KEY', path: 'C:\\app\\auth.json' },
+    { pattern: 'KEY', glob: '.env*' }, { pattern: 'KEY', glob: '**/.env' }, { pattern: 'KEY', glob: '*.pem' }, { pattern: 'x', glob: '{.env,src/**}' }]) {
+    assert.equal(decision(run(ti)), 'ask', JSON.stringify(ti));
+  }
+  for (const ti of [{ pattern: 'KEY' }, { pattern: 'KEY', path: '/repo' }, { pattern: 'KEY', glob: '*.ts' }, { pattern: 'KEY', glob: '.env.example*' },
+    { pattern: 'KEY', glob: '!.env' }, { pattern: 'KEY', path: '/repo/.env.example' }]) {
+    const r = run(ti);
+    assert.equal(r.status, 0);
+    assert.equal(decision(r), null, JSON.stringify(ti));
+  }
+  assert.equal(decision(run({ file_path: '/repo/.env' }, 'Glob')), null, '다른 도구는 무시');
+  for (const input of ['null', '1', '{"tool_name":"Grep","tool_input":null}']) {
+    const r = spawnSync('node', [path.join(hooks, 'guard-read.js')], { input, encoding: 'utf8' });
+    assert.equal(r.status, 0, input);
+    assert.equal(r.stdout, '', input);
+  }
+});
+
+test('hooks.json: Read·Grep이 guard-read에 걸린다', () => {
+  const cfg = JSON.parse(fs.readFileSync(path.join(hooks, 'hooks.json'), 'utf8'));
+  const entry = cfg.hooks.PreToolUse.find((h) => h.hooks.some((x) => x.args.some((a) => a.endsWith('guard-read.js'))));
+  const re = new RegExp(`^(?:${entry.matcher})$`);
+  for (const t of ['Read', 'Grep']) assert.ok(re.test(t), t);
+  assert.ok(!re.test('Glob'));
+});
+
 function makeRepo(t, commands) {
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'sw-verify-'));
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'sw-data-'));
@@ -286,4 +316,66 @@ test('verify: 하위 폴더에서도, 커밋한 뒤에도 변경을 알아챈다
   g('add', '-A');
   g('-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'break');
   assert.equal(hook(null, path.join(repo, 'src')).status, 2);
+});
+
+// ok.txt가 yes가 아니면 그 내용을 찍고 실패하는 검증 명령
+const SAY = `node -e "const s=require('fs').readFileSync('ok.txt','utf8').trim(); if(s!=='yes'){console.log('bad:'+s);process.exit(1)}"`;
+
+/** ok.txt를 바꿔 커밋해 '시작 때부터 깨진' 레포를 만든다. */
+function brokenAtStart(t, value = 'no') {
+  const r = makeRepo(t, [SAY]);
+  fs.writeFileSync(path.join(r.repo, 'ok.txt'), `${value}\n`);
+  r.g('-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-qam', 'broken');
+  return r;
+}
+
+test('verify: 시작 때부터 같은 출력으로 실패하던 검사는 이유를 붙여 세션당 한 번만 막는다', (t) => {
+  const { repo, hook } = brokenAtStart(t);
+  assert.equal(hook('baseline').status, 0);
+  assert.equal(hook('baseline-run').status, 0);
+  fs.writeFileSync(path.join(repo, 'a.txt'), '1\n'); // 상관없는 변경
+  const first = hook();
+  assert.equal(first.status, 2);
+  assert.match(first.stderr, /세션 시작 때도 같은 출력으로/);
+  fs.writeFileSync(path.join(repo, 'a.txt'), '2\n');
+  assert.equal(hook().status, 0, '같은 실패로는 다시 막지 않는다');
+});
+
+test('verify: 시작 때 실패했어도 출력이 달라지면 평소처럼 막는다', (t) => {
+  const { repo, hook } = brokenAtStart(t);
+  hook('baseline');
+  hook('baseline-run');
+  fs.writeFileSync(path.join(repo, 'ok.txt'), 'nope\n');
+  const r = hook();
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /출력이 달라졌다/);
+  fs.writeFileSync(path.join(repo, 'ok.txt'), 'worse\n');
+  assert.equal(hook().status, 2, '다른 실패는 계속 막는다');
+});
+
+test('verify: baseline-run 전에 이미 바뀌었으면 기준을 남기지 않고 평소처럼 막는다', (t) => {
+  const { repo, hook } = brokenAtStart(t);
+  hook('baseline');
+  fs.writeFileSync(path.join(repo, 'a.txt'), '1\n');
+  hook('baseline-run');
+  const r = hook();
+  assert.equal(r.status, 2);
+  assert.doesNotMatch(r.stderr, /세션 시작 때도/);
+});
+
+test('verify: baseline-run이 baseline보다 먼저 돌아도 기준을 남긴다', (t) => {
+  const { repo, hook } = brokenAtStart(t);
+  hook('baseline-run');
+  hook('baseline');
+  fs.writeFileSync(path.join(repo, 'a.txt'), '1\n');
+  assert.match(hook().stderr, /세션 시작 때도 같은 출력으로/);
+});
+
+test('verify: 실패 지문은 실행 시간·시각을 무시한다', () => {
+  const verify = require(path.join(hooks, 'verify-stop.js'));
+  const a = verify.failureSig({ command: 'node --test', code: 1, output: '✖ x (4.11ms)\nduration_ms 4639.43\nat 2026-12-03T09:00:01.123Z' });
+  const b = verify.failureSig({ command: 'node --test', code: 1, output: '✖ x (5.02ms)\nduration_ms 4989.27\nat 2026-12-03T09:05:44.901Z' });
+  const c = verify.failureSig({ command: 'node --test', code: 1, output: '✖ y (5.02ms)\nduration_ms 4989.27' });
+  assert.equal(a, b);
+  assert.notEqual(a, c);
 });
