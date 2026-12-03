@@ -31,7 +31,7 @@ function ownDocs() {
   return docs;
 }
 
-const frontmatterName = (file) => (fs.readFileSync(file, 'utf8').match(/^---\n[\s\S]*?^name:\s*(.+)$/m) || [])[1]?.trim();
+const frontmatterName = (file) => (fs.readFileSync(file, 'utf8').match(/^---\r?\n[\s\S]*?^name:\s*(.+?)\r?$/m) || [])[1]?.trim();
 
 test('참조: 본문의 skywith:<이름>이 실제 스킬·에이전트를 가리킨다', () => {
   const broken = [];
