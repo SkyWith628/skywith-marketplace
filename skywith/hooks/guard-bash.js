@@ -11,8 +11,13 @@ const path = require("path");
 
 const OPERATORS = new Set([";", "&&", "||", "|", "&", "(", ")", "\n"]);
 
-/** 셸 명령을 따옴표를 존중해 세그먼트(토큰 배열)들로 나눈다. 완전한 셸 파서는 아니다. */
-function splitSegments(command) {
+/**
+ * 셸 명령을 따옴표를 존중해 세그먼트(토큰 배열)들로 나눈다. 완전한 셸 파서는 아니다.
+ * shell이 "powershell"이면 \는 경로 구분자 그대로 두고 백틱(`)을 이스케이프로 본다.
+ */
+function splitSegments(command, shell = "bash") {
+  const pwsh = shell === "powershell";
+  const esc = pwsh ? "`" : "\\";
   const segments = [];
   let tokens = [];
   let cur = "";
@@ -25,6 +30,7 @@ function splitSegments(command) {
   };
   const pushSegment = () => {
     pushToken();
+    if (pwsh) tokens = dropAssignment(tokens);
     if (tokens.length) segments.push(tokens);
     tokens = [];
   };
@@ -37,15 +43,16 @@ function splitSegments(command) {
     }
     if (quote === '"') {
       if (ch === '"') quote = null;
-      else if (ch === "\\" && i + 1 < command.length) cur += command[++i];
+      else if (ch === esc && i + 1 < command.length) cur += command[++i];
       else cur += ch;
       continue;
     }
     if (ch === "'" || ch === '"') {
       quote = ch;
       has = true;
-    } else if (ch === "\\" && i + 1 < command.length) {
+    } else if (ch === esc && i + 1 < command.length) {
       if (command[i + 1] === "\n") i++; // 줄 이음
+      else if (command[i + 1] === "\r" && command[i + 2] === "\n") i += 2; // CRLF 줄 이음
       else {
         cur += command[++i];
         has = true;
@@ -55,8 +62,8 @@ function splitSegments(command) {
     } else if (OPERATORS.has(command.slice(i, i + 2))) {
       pushSegment();
       i++;
-    } else if (OPERATORS.has(ch)) {
-      pushSegment();
+    } else if (OPERATORS.has(ch) || (pwsh && (ch === "{" || ch === "}"))) {
+      pushSegment(); // PowerShell 스크립트 블록 { } 안도 따로 본다
     } else {
       cur += ch;
       has = true;
@@ -64,6 +71,20 @@ function splitSegments(command) {
   }
   pushSegment();
   return segments;
+}
+
+/** PowerShell 세그먼트 앞의 변수 대입(`$x = `, `$x=`, `$x +=`)을 떼어 낸다. */
+function dropAssignment(tokens) {
+  let t = tokens;
+  for (;;) {
+    if (t.length >= 2 && /^\$[\w:]+$/.test(t[0]) && /^[-+*/]?=$/.test(t[1])) t = t.slice(2);
+    else if (t.length >= 1 && /^\$[\w:]+[-+*/]?=$/.test(t[0])) t = t.slice(1);
+    else {
+      const m = t.length >= 1 && /^\$[\w:]+[-+*/]?=(.+)$/.exec(t[0]);
+      if (!m) return t;
+      t = [m[1], ...t.slice(1)];
+    }
+  }
 }
 
 const WRAPPERS = new Set(["sudo", "command", "env", "time", "nohup"]);
@@ -117,8 +138,41 @@ function inCloud(dir) {
 // 작업 트리·.git을 바꾸지 않는 git 하위 명령. 이 밖의 git 명령은 클라우드 폴더에서 묻는다.
 const GIT_READONLY = new Set([
   "status", "log", "diff", "show", "rev-parse", "ls-files", "blame", "grep", "describe", "shortlog",
-  "cat-file", "ls-remote", "rev-list", "merge-base", "cherry", "remote", "config", "branch", "tag", "help", "version",
+  "cat-file", "ls-remote", "rev-list", "merge-base", "cherry", "help", "version",
 ]);
+// 조회도 쓰기도 되는 하위 명령(branch·tag·config·remote)은 인자를 보고 판단한다.
+const LIST_FLAGS = /^(-l|--list|-a|--all|-r|--remotes|-v|-vv|--verbose|--show-current|--verify|--contains|--no-contains|--merged|--no-merged|--points-at|--sort=.*|--format=.*|-n\d*)$/;
+const BRANCH_WRITE = /^(-[dDmMcCfu]|--delete|--move|--copy|--force|--set-upstream-to(=.*)?|--unset-upstream|--edit-description|--track|--no-track)$/;
+const TAG_WRITE = /^(-[dasufmF]|--delete|--annotate|--sign|--local-user(=.*)?|--force|--message(=.*)?|--file(=.*)?)$/;
+const CONFIG_WRITE = /^(--unset|--unset-all|--add|--replace-all|--rename-section|--remove-section|-e|--edit)$/;
+const CONFIG_READ = /^(--get|--get-all|--get-regexp|--get-urlmatch|-l|--list)$/;
+const REMOTE_WRITE = new Set(["add", "rm", "remove", "rename", "set-url", "set-head", "set-branches", "prune", "update"]);
+
+// 값을 띄어 써서 받는 옵션. 그 값은 위치 인자로 세지 않는다.
+const VALUE_FLAGS = {
+  branch: new Set(["--sort", "--format", "--points-at"]),
+  tag: new Set(["--sort", "--format", "--points-at"]),
+  config: new Set(["-f", "--file", "--blob", "--type", "--default"]),
+  remote: new Set(),
+};
+
+/** git 하위 명령이 작업 트리나 .git을 바꿀 수 있으면 true. */
+function gitWrites(sub, args) {
+  const takesValue = VALUE_FLAGS[sub] || new Set();
+  const pos = args.filter((a, i) => !a.startsWith("-") && !takesValue.has(args[i - 1]));
+  const listing = args.some((a) => LIST_FLAGS.test(a));
+  if (sub === "branch") return args.some((a) => BRANCH_WRITE.test(a)) || (pos.length > 0 && !listing);
+  if (sub === "tag") return args.some((a) => TAG_WRITE.test(a)) || (pos.length > 0 && !listing);
+  if (sub === "config") {
+    if (args.includes("--global") || args.includes("--system")) return false; // 클라우드 폴더의 .git을 건드리지 않는다
+    if (args.some((a) => CONFIG_WRITE.test(a))) return true;
+    if (["set", "unset", "rename-section", "remove-section", "edit"].includes(pos[0])) return true;
+    if (args.some((a) => CONFIG_READ.test(a)) || ["get", "list"].includes(pos[0])) return false;
+    return pos.length >= 2; // git config <key> <value>
+  }
+  if (sub === "remote") return REMOTE_WRITE.has(pos[0]);
+  return !GIT_READONLY.has(sub);
+}
 
 const INSTALL_SUBS = new Set(["install", "i", "ci", "add"]);
 /** 의존성 폴더나 가상환경을 만드는 명령이면 true. */
@@ -134,7 +188,7 @@ function isInstall({ bin, args }) {
   return false;
 }
 
-const SECRET_NAMES = new Set(["auth.json", "credentials.json", ".netrc", "id_rsa", "id_ed25519", "id_ecdsa"]);
+const SECRET_NAMES = new Set(["auth.json", "credentials.json", ".credentials.json", ".netrc", "id_rsa", "id_ed25519", "id_ecdsa"]);
 /** 비밀값이 들어 있을 파일 이름이면 true. .env.example 같은 견본은 제외한다. */
 function isSecretPath(file) {
   const base = String(file).split(/[\\/]/).pop().toLowerCase();
@@ -143,19 +197,25 @@ function isSecretPath(file) {
   return SECRET_NAMES.has(base) || base.endsWith(".pem");
 }
 
-// 파일 내용을 출력으로 내보내는 명령
-const READERS = new Set(["cat", "head", "tail", "less", "more", "bat", "grep", "rg", "awk", "sed", "cut", "strings", "xxd", "od", "nl", "base64"]);
+// 파일 내용을 출력으로 내보내는 명령 (둘째 줄은 PowerShell·cmd)
+const READERS = new Set([
+  "cat", "head", "tail", "less", "more", "bat", "grep", "rg", "awk", "sed", "cut", "strings", "xxd", "od", "nl", "base64",
+  "type", "gc", "get-content", "select-string", "sls", "findstr", "format-hex", "fhx",
+]);
+// 폴더를 바꾸는 명령 (뒤쪽은 PowerShell)
+const CD = new Set(["cd", "chdir", "pushd", "set-location", "sl", "push-location"]);
 
 /**
  * 명령을 훑어 확인이 필요한 항목을 찾는다.
  * @returns {{kind: "force-push"|"reset-hard"|"push"|"cloud-git"|"cloud-install"|"secret-read", cwd: string, remote?: string|null, what?: string}[]}
  */
-function findRisks(command, cwd) {
+function findRisks(command, cwd, shell = "bash") {
   const risks = [];
   let dir = cwd;
-  for (const tokens of splitSegments(command)) {
-    if (tokens[0] === "cd" && tokens[1]) {
-      dir = path.resolve(dir, tokens[1].replace(/^~(?=$|\/)/, process.env.HOME || process.env.USERPROFILE || "~"));
+  for (const tokens of splitSegments(command, shell)) {
+    if (CD.has(tokens[0].toLowerCase())) {
+      const target = tokens.slice(1).find((a) => !a.startsWith("-"));
+      if (target) dir = path.resolve(dir, target.replace(/^~(?=$|[\\/])/, process.env.HOME || process.env.USERPROFILE || "~"));
       continue;
     }
     const cmd = head(tokens);
@@ -169,12 +229,14 @@ function findRisks(command, cwd) {
         const remote = git.args.find((a) => !a.startsWith("-")) || null;
         risks.push({ kind: isForcePush(git.args) ? "force-push" : "push", cwd: at, remote });
       }
-      if (inCloud(at) && !GIT_READONLY.has(git.sub)) risks.push({ kind: "cloud-git", cwd: at, what: `git ${git.sub}` });
+      if (inCloud(at) && gitWrites(git.sub, git.args)) risks.push({ kind: "cloud-git", cwd: at, what: `git ${git.sub}` });
       continue;
     }
     if (inCloud(dir) && isInstall(cmd)) risks.push({ kind: "cloud-install", cwd: dir, what: `${cmd.bin} ${cmd.args[0] || ""}`.trim() });
     if (READERS.has(cmd.bin)) {
-      const secret = cmd.args.find((a) => !a.startsWith("-") && isSecretPath(a));
+      // PowerShell의 -Path:.env 처럼 붙여 쓴 값도 본다
+      const values = cmd.args.map((a) => (/^-[\w-]+:./.test(a) ? a.slice(a.indexOf(":") + 1) : a));
+      const secret = values.find((a) => !a.startsWith("-") && isSecretPath(a));
       if (secret) risks.push({ kind: "secret-read", cwd: dir, what: secret.split(/[\\/]/).pop() });
     }
   }
@@ -195,9 +257,9 @@ function visibility(cwd, remote) {
   }
 }
 
-function decide(command, cwd, lookup = visibility) {
+function decide(command, cwd, lookup = visibility, shell = "bash") {
   const reasons = [];
-  for (const risk of findRisks(command, cwd)) {
+  for (const risk of findRisks(command, cwd, shell)) {
     if (risk.kind === "force-push") reasons.push("force push다. 원격 이력을 덮어쓴다.");
     else if (risk.kind === "reset-hard") reasons.push("`git reset --hard`다. 커밋하지 않은 변경이 사라진다.");
     else if (risk.kind === "cloud-git" || risk.kind === "cloud-install") {
@@ -234,11 +296,19 @@ function main() {
   } catch {
     process.exit(0);
   }
-  const command = input && input.tool_input && input.tool_input.command;
-  if (input.tool_name !== "Bash" || typeof command !== "string") process.exit(0);
-  const reason = decide(command, input.cwd || process.cwd());
+  if (!input || typeof input !== "object") process.exit(0);
+  const command = input.tool_input && input.tool_input.command;
+  const shell = { Bash: "bash", PowerShell: "powershell" }[input.tool_name];
+  if (!shell || typeof command !== "string") process.exit(0);
+  let reason = null;
+  try {
+    reason = decide(command, input.cwd || process.cwd(), visibility, shell);
+  } catch (err) {
+    // 파서 오류로 세션을 막지 않는다
+    process.stderr.write(`skywith guard: ${err.message}\n`);
+  }
   if (reason) ask(reason);
 }
 
 if (require.main === module) main();
-module.exports = { splitSegments, parseGit, isForcePush, inCloud, isInstall, isSecretPath, findRisks, decide, ask };
+module.exports = { splitSegments, parseGit, gitWrites, isForcePush, inCloud, isInstall, isSecretPath, findRisks, decide, ask };

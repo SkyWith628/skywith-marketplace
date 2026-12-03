@@ -121,6 +121,98 @@ test('guard: 비밀 파일 내용을 출력하는 명령을 잡는다', () => {
   assert.deepEqual(k('git commit -m "cat .env 금지"'), []);
 });
 
+test('guard: Claude 인증 파일(.credentials.json)도 비밀로 본다', () => {
+  assert.equal(guard.isSecretPath('~/.claude/.credentials.json'), true);
+  assert.deepEqual(kinds('cat ~/.claude/.credentials.json'), ['secret-read']);
+});
+
+test('guard: 클라우드 폴더에서 branch·tag·config·remote는 쓰기일 때만 잡는다', () => {
+  const k = (cmd) => guard.findRisks(cmd, MAC_OD).map((r) => r.kind);
+  for (const cmd of ['git branch', 'git branch -a', 'git branch --show-current', 'git branch --merged main', 'git tag', 'git tag -l "v*"',
+    'git config user.name', 'git config --get user.email', 'git config --list', 'git remote -v', 'git remote get-url origin', 'git remote show origin']) {
+    assert.deepEqual(k(cmd), [], cmd);
+  }
+  for (const cmd of ['git branch -D main', 'git branch feat', 'git branch -m old new', 'git tag v1', 'git tag -d v1', 'git tag -a v1 -m x',
+    'git config user.name x', 'git config --unset user.name', 'git config set user.name x', 'git remote add up url', 'git remote set-url origin url']) {
+    assert.deepEqual(k(cmd), ['cloud-git'], cmd);
+  }
+});
+
+const ps = (cmd, cwd = 'C:\\repo') => guard.findRisks(cmd, cwd, 'powershell').map((r) => r.kind);
+
+test('guard(PowerShell): \\는 경로로, 백틱은 이스케이프로 본다', () => {
+  assert.deepEqual(guard.splitSegments('Get-Content .\\backend\\.env; git status', 'powershell'), [['Get-Content', '.\\backend\\.env'], ['git', 'status']]);
+  assert.deepEqual(guard.splitSegments('echo a`;b', 'powershell'), [['echo', 'a;b']]);
+});
+
+test('guard(PowerShell): 비밀 파일을 읽는 cmdlet·별칭을 잡는다', () => {
+  for (const cmd of ['Get-Content .env', 'gc .\\.env', 'type C:\\app\\.env.local', 'Get-Content -Path .\\backend\\.env -Raw',
+    'Select-String KEY .env', 'sls KEY .\\auth.json', 'cat ~\\.claude\\.credentials.json']) {
+    assert.deepEqual(ps(cmd), ['secret-read'], cmd);
+  }
+  for (const cmd of ['Get-Content .env.example', 'Copy-Item .env.example .env', 'Get-ChildItem .env', 'Test-Path .env']) {
+    assert.deepEqual(ps(cmd), [], cmd);
+  }
+});
+
+test('guard(PowerShell): git 위험 명령과 Set-Location을 따라간다', () => {
+  assert.deepEqual(ps('git reset --hard'), ['reset-hard']);
+  assert.deepEqual(ps('git push -f origin main').filter((k) => k !== 'push'), ['force-push']);
+  assert.deepEqual(ps('Set-Location "' + WIN_OD + '"; npm install'), ['cloud-install']);
+  assert.deepEqual(ps('sl -Path "' + WIN_OD + '" && git commit -m x'), ['cloud-git']);
+  assert.deepEqual(ps('git -C C:\\Users\\u\\dev\\app commit -m x', WIN_OD), []);
+  assert.deepEqual(ps('git commit -m "Get-Content .env 금지"'), []);
+});
+
+test('guard(PowerShell): 변수 대입·스크립트 블록·-Param:값 안의 명령도 본다', () => {
+  for (const cmd of ['$s = Get-Content .env', '$s=Get-Content .env', '$s += gc .env', 'if ($true) { Get-Content .env }',
+    '1 | ForEach-Object { gc .env }', 'Get-Content -Path:.env', 'Get-Content -LiteralPath:.\\backend\\.env']) {
+    assert.deepEqual(ps(cmd), ['secret-read'], cmd);
+  }
+  assert.deepEqual(ps('$o = git reset --hard'), ['reset-hard']);
+  assert.deepEqual(ps('$o = git push -f origin main').filter((k) => k !== 'push'), ['force-push']);
+  assert.deepEqual(ps('git push `\r\n  --force origin main').filter((k) => k !== 'push'), ['force-push']);
+  assert.deepEqual(ps('$x = 1; Get-ChildItem'), []);
+});
+
+test('guard: 값을 받는 옵션·전역 config는 클라우드 쓰기로 보지 않는다', () => {
+  const k = (cmd) => guard.findRisks(cmd, MAC_OD).map((r) => r.kind);
+  for (const cmd of ['git branch --format "%(refname)"', 'git branch --sort committerdate', 'git config -f .gitmodules submodule.x.path',
+    'git tag --verify v1', 'git tag -v v1', 'git config --global user.name x']) {
+    assert.deepEqual(k(cmd), [], cmd);
+  }
+  assert.deepEqual(k('git config -f .gitmodules submodule.x.path y'), ['cloud-git']);
+});
+
+test('guard: 입력이 null이거나 이상해도 exit 0', () => {
+  for (const input of ['null', '1', '"x"', '{}', '{"tool_name":"PowerShell","tool_input":null}']) {
+    const r = spawnSync('node', [path.join(hooks, 'guard-bash.js')], { input, encoding: 'utf8' });
+    assert.equal(r.status, 0, input);
+    assert.equal(r.stdout, '', input);
+  }
+});
+
+test('guard: PowerShell 도구 입력에도 ask를 내고, 다른 도구는 무시한다', () => {
+  const run = (tool_name, command) =>
+    spawnSync('node', [path.join(hooks, 'guard-bash.js')], {
+      input: JSON.stringify({ tool_name, tool_input: { command }, cwd: os.tmpdir() }),
+      encoding: 'utf8',
+    });
+  const risky = run('PowerShell', 'Get-Content .\\.env');
+  assert.equal(risky.status, 0);
+  assert.equal(JSON.parse(risky.stdout).hookSpecificOutput.permissionDecision, 'ask');
+  assert.equal(run('PowerShell', 'Get-ChildItem').stdout, '');
+  assert.equal(run('Edit', 'git reset --hard').stdout, '');
+});
+
+test('hooks.json: Bash·PowerShell 모두 가드에 걸린다', () => {
+  const cfg = JSON.parse(fs.readFileSync(path.join(hooks, 'hooks.json'), 'utf8'));
+  const entry = cfg.hooks.PreToolUse.find((h) => h.hooks.some((x) => x.args.some((a) => a.endsWith('guard-bash.js'))));
+  const re = new RegExp(`^(?:${entry.matcher})$`);
+  for (const t of ['Bash', 'PowerShell']) assert.ok(re.test(t), t);
+  assert.ok(!re.test('Read'));
+});
+
 test('guard-read: 비밀 파일 Read만 묻는다', () => {
   const run = (file_path) =>
     spawnSync('node', [path.join(hooks, 'guard-read.js')], { input: JSON.stringify({ tool_name: 'Read', tool_input: { file_path } }), encoding: 'utf8' });
