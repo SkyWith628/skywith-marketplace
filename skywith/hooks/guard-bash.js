@@ -278,17 +278,44 @@ function githubSlug(url) {
 
 /**
  * `git reset --hard <target>`가 잃을 것이 없으면 true: 추적 파일에 커밋 안 한 변경이 없고,
- * HEAD에만 있고 target에는 없는 커밋도 없다. 예약 작업이 새로 clone한 저장소를 origin/main으로
- * 맞추는 경우가 여기에 든다. 확인하지 못하면(저장소 없음, 잘못된 ref) false.
+ * HEAD의 커밋이 target이나 원격 브랜치에 이미 다 있다. 예약 작업이 새로 받은 저장소를
+ * origin/main으로 맞추는 경우가 여기에 든다. 확인하지 못하면(저장소 아님 등) false.
+ *
+ * 클라우드 세션은 저장된 환경을 복원한 뒤 HEAD만 최신 main으로 옮겨서, 로컬 origin/main은
+ * 아직 예전 커밋일 수 있다. 그래서 로컬 ref로 판단이 안 되면 `git ls-remote`로 원격 브랜치
+ * 끝 커밋을 받아 HEAD가 그중 하나이거나 그 조상인지 본다.
  */
-function resetLosesNothing(cwd, target = "HEAD") {
+function resetLosesNothing(cwd, target = "HEAD", remoteTips = lsRemote) {
   const run = (args) =>
     execFileSync("git", args, { cwd, encoding: "utf8", timeout: 8000, stdio: ["ignore", "pipe", "ignore"] }).trim();
+  const ok = (args) => {
+    try {
+      run(args);
+      return true;
+    } catch {
+      return false;
+    }
+  };
   try {
     if (run(["status", "--porcelain", "--untracked-files=no"]) !== "") return false;
-    return run(["rev-list", "--count", `${target}..HEAD`]) === "0";
+    const head = run(["rev-parse", "HEAD"]);
+    if (ok(["merge-base", "--is-ancestor", "HEAD", target])) return true;
+    if (run(["rev-list", "--count", "HEAD", "--not", "--remotes"]) === "0") return true;
+    return remoteTips(cwd).some((sha) => sha === head || ok(["merge-base", "--is-ancestor", "HEAD", sha]));
   } catch {
     return false;
+  }
+}
+
+/** origin의 브랜치 끝 커밋 목록. 실패하면 빈 배열. */
+function lsRemote(cwd) {
+  try {
+    const out = execFileSync("git", ["ls-remote", "--heads", "origin"], {
+      cwd, encoding: "utf8", timeout: 8000, stdio: ["ignore", "pipe", "ignore"],
+    });
+    return out.split("\n").map((l) => l.split(/\s+/)[0]).filter((x) => /^[0-9a-f]{40}$/.test(x));
+  } catch {
+    return [];
   }
 }
 
