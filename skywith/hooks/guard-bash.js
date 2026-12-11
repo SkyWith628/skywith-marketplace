@@ -247,14 +247,32 @@ function findRisks(command, cwd, shell = "bash") {
 function visibility(cwd, remote) {
   const run = (bin, args) =>
     execFileSync(bin, args, { cwd, encoding: "utf8", timeout: 8000, stdio: ["ignore", "pipe", "ignore"] }).trim();
+  let url = null;
+  try {
+    url = remote ? (/[:/]/.test(remote) ? remote : run("git", ["remote", "get-url", remote])) : null;
+  } catch {
+    url = null;
+  }
   try {
     const args = ["repo", "view"];
-    if (remote) args.push(/[:/]/.test(remote) ? remote : run("git", ["remote", "get-url", remote]));
+    if (url) args.push(url);
     args.push("--json", "visibility", "-q", ".visibility");
     return run("gh", args).toUpperCase() || null;
   } catch {
+    // `gh repo view`는 GraphQL을 쓴다. claude.ai 클라우드 세션은 GraphQL을 막으므로 REST로 다시 묻는다.
+  }
+  try {
+    const slug = githubSlug(url || run("git", ["remote", "get-url", "origin"]));
+    return slug ? run("gh", ["api", `repos/${slug}`, "-q", ".visibility"]).toUpperCase() || null : null;
+  } catch {
     return null;
   }
+}
+
+/** 원격 URL에서 GitHub `owner/repo`를 뽑는다. GitHub가 아니면 null. */
+function githubSlug(url) {
+  const m = /github\.com[:/]+([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i.exec(String(url || "").trim());
+  return m ? `${m[1]}/${m[2]}` : null;
 }
 
 function decide(command, cwd, lookup = visibility, shell = "bash") {
@@ -311,4 +329,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { splitSegments, parseGit, gitWrites, isForcePush, inCloud, isInstall, isSecretPath, findRisks, decide, ask };
+module.exports = { splitSegments, parseGit, gitWrites, isForcePush, inCloud, isInstall, isSecretPath, findRisks, decide, ask, githubSlug };
