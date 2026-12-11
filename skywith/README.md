@@ -18,7 +18,7 @@
 | 파일 | 시점 | 동작 |
 |---|---|---|
 | `print-rules.js` | SessionStart | `rules/AGENTS.md`를 주입 |
-| `guard-bash.js` | PreToolUse(Bash·PowerShell) | 실행 전에 사용자에게 묻는다: force push, `reset --hard`, PUBLIC이거나 공개 여부를 확인 못 한 레포로의 push, 클라우드 폴더 안의 git 쓰기·패키지 설치·가상환경 생성, 비밀 파일 내용을 출력하는 명령 |
+| `guard-bash.js` | PreToolUse(Bash·PowerShell) | 실행 전에 사용자에게 묻는다: force push, `reset --hard`(커밋 안 한 변경이나 대상에 없는 커밋이 있을 때만), PUBLIC이거나 공개 여부를 확인 못 한 레포로의 push, 클라우드 폴더 안의 git 쓰기·패키지 설치·가상환경 생성, 비밀 파일 내용을 출력하는 명령 |
 | `guard-read.js` | PreToolUse(Read·Grep) | `.env`·`auth.json`·키 파일을 읽거나, 그 파일·그 파일을 겨냥한 glob(`.env*`, `*.pem`)으로 검색하기 전에 묻는다(`.env.example` 등 견본은 제외) |
 | `verify-stop.js` | SessionStart, Stop | 프로젝트에 `.claude/verify.json`이 있으면, 세션 시작 뒤 작업 트리가 바뀐 경우에만 검증 명령을 돌린다. 실패하면 종료를 한 번 막는다. 시작 시점에도 백그라운드로 한 번 돌려 두고, 시작 때부터 같은 출력으로 실패하던 검사는 "이번 변경 때문이 아님"을 붙여 세션당 한 번만 막는다 |
 

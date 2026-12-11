@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // PreToolUse(Bash) 훅: 전역 규칙 중 "말로만 두면 안 지켜지는 것"을 실행 전에 사용자 확인으로 돌린다.
 //   - git push --force / -f / --force-with-lease / +refspec
-//   - git reset --hard
+//   - git reset --hard (단, 커밋 안 한 변경도 대상에 없는 커밋도 없어 잃을 게 없으면 통과)
 //   - PUBLIC이거나 공개 여부를 확인하지 못한 레포로 가는 git push
 //   - 클라우드 동기화 폴더(OneDrive·iCloud 등) 안에서의 git 쓰기 명령, 패키지 설치, 가상환경 생성
 //   - 비밀 파일(.env, auth.json, 키 파일) 내용을 출력하는 명령
@@ -224,7 +224,8 @@ function findRisks(command, cwd, shell = "bash") {
     if (git) {
       const at = git.dir ? path.resolve(dir, git.dir) : dir;
       if (git.sub === "reset" && git.args.includes("--hard")) {
-        risks.push({ kind: "reset-hard", cwd: at });
+        const target = git.args.filter((a) => !a.startsWith("-") && a !== "--")[0] || "HEAD";
+        risks.push({ kind: "reset-hard", cwd: at, target });
       } else if (git.sub === "push") {
         const remote = git.args.find((a) => !a.startsWith("-")) || null;
         risks.push({ kind: isForcePush(git.args) ? "force-push" : "push", cwd: at, remote });
@@ -275,9 +276,26 @@ function githubSlug(url) {
   return m ? `${m[1]}/${m[2]}` : null;
 }
 
-function decide(command, cwd, lookup = visibility, shell = "bash") {
+/**
+ * `git reset --hard <target>`가 잃을 것이 없으면 true: 추적 파일에 커밋 안 한 변경이 없고,
+ * HEAD에만 있고 target에는 없는 커밋도 없다. 예약 작업이 새로 clone한 저장소를 origin/main으로
+ * 맞추는 경우가 여기에 든다. 확인하지 못하면(저장소 없음, 잘못된 ref) false.
+ */
+function resetLosesNothing(cwd, target = "HEAD") {
+  const run = (args) =>
+    execFileSync("git", args, { cwd, encoding: "utf8", timeout: 8000, stdio: ["ignore", "pipe", "ignore"] }).trim();
+  try {
+    if (run(["status", "--porcelain", "--untracked-files=no"]) !== "") return false;
+    return run(["rev-list", "--count", `${target}..HEAD`]) === "0";
+  } catch {
+    return false;
+  }
+}
+
+function decide(command, cwd, lookup = visibility, shell = "bash", resetSafe = resetLosesNothing) {
   const reasons = [];
   for (const risk of findRisks(command, cwd, shell)) {
+    if (risk.kind === "reset-hard" && resetSafe(risk.cwd, risk.target)) continue;
     if (risk.kind === "force-push") reasons.push("force push다. 원격 이력을 덮어쓴다.");
     else if (risk.kind === "reset-hard") reasons.push("`git reset --hard`다. 커밋하지 않은 변경이 사라진다.");
     else if (risk.kind === "cloud-git" || risk.kind === "cloud-install") {
@@ -329,4 +347,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { splitSegments, parseGit, gitWrites, isForcePush, inCloud, isInstall, isSecretPath, findRisks, decide, ask, githubSlug };
+module.exports = { splitSegments, parseGit, gitWrites, isForcePush, inCloud, isInstall, isSecretPath, findRisks, decide, ask, githubSlug, resetLosesNothing };

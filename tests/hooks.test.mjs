@@ -62,6 +62,29 @@ test('guard: PUBLIC이거나 확인 못 한 레포 push에 사유가 붙는다',
   assert.equal(guard.decide('git status && npm test', '/repo', () => 'PUBLIC'), null);
 });
 
+test('guard: 잃을 게 없는 reset --hard(깨끗한 clone을 origin에 맞추기)는 묻지 않는다', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-reset-'));
+  const git = (...args) => execFileSync('git', args, { cwd: dir, stdio: 'ignore' });
+  git('init', '-q');
+  git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'a');
+  git('branch', 'base');
+  // 깨끗하고 HEAD가 base와 같다 → 통과
+  assert.equal(guard.resetLosesNothing(dir, 'base'), true);
+  assert.equal(guard.decide('git reset --hard base', dir, () => 'PRIVATE'), null);
+  // HEAD에만 있는 커밋이 있다 → 묻는다
+  git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'b');
+  assert.match(guard.decide('git reset --hard base', dir, () => 'PRIVATE'), /reset --hard/);
+  assert.match(guard.decide('git reset --hard HEAD~1', dir, () => 'PRIVATE'), /reset --hard/);
+  // 커밋 안 한 변경이 있다 → 묻는다
+  fs.writeFileSync(path.join(dir, 'f.txt'), 'x');
+  git('add', 'f.txt');
+  assert.match(guard.decide('git reset --hard', dir, () => 'PRIVATE'), /reset --hard/);
+  // 저장소가 아니거나 ref가 없다 → 묻는다
+  assert.equal(guard.resetLosesNothing(os.tmpdir(), 'HEAD'), false);
+  assert.equal(guard.resetLosesNothing(dir, 'nope/main'), false);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('guard: 스크립트로 실행하면 ask 결정을 JSON으로 낸다', () => {
   const run = (command) =>
     spawnSync('node', [path.join(hooks, 'guard-bash.js')], {
