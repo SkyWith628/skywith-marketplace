@@ -39,9 +39,14 @@
 | 모드 | `work`, `study` |
 | 도메인 | `ai-ml`, `llm-agent`, `deploy` |
 | 워크플로 | `dgaja`(드가자), `shimai`(시마이), `portfolio`, `blog`, `project-init`, `agent-dashboard`(관제실) |
+| 공모전 | `contest-kickoff`(대회 시작) → `contest-rules`(공고 정리) → `contest-research`(벤치마킹) → `contest-topic`(주제 추천) → `contest-plan`(설계·일정) → `contest-video`(데모 영상) · `contest-voice`(내 목소리 나레이션) → `contest-writeup`(제출 문서) → `contest-judge`(모의 심사) → `contest-submit`(점검·업로드·제출) → `contest-retro`(회고). 공통 규칙은 `contest-kit` |
 | 외부 사본 | `stack-diagram`(스택 구조 그림, [caru-ini/stack-diagram](https://github.com/caru-ini/stack-diagram) v0.8.0, MIT), `floorplan`(코드베이스 지도·Health check, [haydenschmitty/floorplan](https://github.com/haydenschmitty/floorplan) v0.11.0, MIT) — 출처·주의·갱신 방법은 각 폴더의 `UPSTREAM.md` |
 
 트리거 단어("드가자", "시마이" 등)는 각 스킬의 description으로 동작하므로 평소 말투 그대로 쓰면 된다.
+
+## 공모전 스킬 메모
+- 개인 값(실명, 학교, voice_id, 대시보드 id)과 키는 이 공개 저장소에 두지 않는다. 비공개 `contest-hub/profile/`과 환경 변수 `ELEVENLABS_API_KEY`에서 읽는다.
+- 스크립트: `contest-voice/scripts/narrate.py`(ElevenLabs, 표준 라이브러리만), `contest-video/scripts/record.mjs`(Playwright 1.59+ 녹화), `contest-video/scripts/edit.py`(ffmpeg 편집), `contest-submit/scripts/youtube_upload.py`(하랑 PC 전용, OAuth 토큰은 `~/.config/contest-hub/`).
 
 ## 수정할 때
 1. `~/dev/skywith-marketplace`(이 레포의 작업 사본)에서 `git pull` 후 `rules/AGENTS.md` 또는 `skills/`를 고친다. Claude가 설치한 캐시(`~/.claude/plugins/`)는 읽기 전용 복사본이라 거기서 고치지 않는다.
