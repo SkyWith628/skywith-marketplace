@@ -76,7 +76,7 @@ description: 공모전·해커톤 contest-* 스킬들이 같이 쓰는 공통 �
 {"contest":"<contestId>","stage":"3-topic","state":"start|done|blocked","note":"한 줄","next":"다음 할 일 (사용자가 할 일이면 '사용자: ' 접두)","link":"산출 파일 경로나 URL","at":"YYYY-MM-DD HH:MM"}
 ```
 
-3. 실패하면(도구 없음, 권한 없음) 다시 시도하지 않고 STATUS.md `## 기록`에만 남긴다. 준비 예약 작업이 나중에 옮겨 적는다.
+3. 실패하면(도구 없음, 권한 없음) 다시 시도하지 않고 STATUS.md `## 기록`에만 남긴다. 다음 기록이 성공할 때 빠진 이벤트를 같이 쓴다(최대 5건).
 4. stage 값: `0-kickoff` `1-rules` `2-research` `3-topic` `4-plan` `4-build`(구현 중, 기존 work 스킬) `5-video` `6-voice` `7-writeup` `8-submit` `judge` `retro`.
 
 ## 5. 사람이 쓴 말투
