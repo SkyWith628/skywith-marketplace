@@ -1,6 +1,6 @@
 ---
 name: contest-video
-description: 공모전·해커톤 데모 영상을 만들 때 발동. "영상 만들어", "데모 영상", "시연 영상", "영상 편집해줘", "영상 다시 뽑아"라고 하면 쓴다. 심사 기준에 맞춘 대본·콘티, 실제형 데모 데이터 준비, 웹 앱 자동 녹화(사람 같은 커서·타이핑), 하랑 목소리 나레이션(contest-voice), ffmpeg 편집(확대, 제목, 자막, 배경음 덕킹, 음량 정규화)과 점검까지 해서 contests/<id>/video/final.mp4를 만든다. 업로드는 contest-submit.
+description: 공모전·해커톤 데모 영상을 만들 때 발동. "영상 만들어", "데모 영상", "시연 영상", "영상 편집해줘", "영상 다시 뽑아"라고 하면 쓴다. 심사 기준에 맞춘 대본·콘티, 실제형 데모 데이터 준비, 웹 앱 자동 녹화(사람 같은 커서·타이핑), 사용자 목소리 나레이션(contest-voice), ffmpeg 편집(확대, 제목, 자막, 배경음 덕킹, 음량 정규화)과 점검까지 해서 contests/<id>/video/final.mp4를 만든다. 업로드는 contest-submit.
 ---
 
 # contest-video — 데모 영상
@@ -51,7 +51,7 @@ node <이 스킬 폴더>/scripts/record.mjs video/shots.json --manifest video/na
 ```
 - Playwright `page.screencast`(v1.59 이상)로 장면마다 `video/raw/<id>.webm`을 만든다. 장면은 나레이션 길이만큼 이어서 찍는다.
 - 커서는 곡선으로 움직이고 클릭 전 잠깐 멈추며, 타이핑 간격이 글자마다 다르다(녹화에 OS 커서가 안 찍혀 페이지 안에 커서를 그린다).
-- 데스크톱·모바일 앱, 하드웨어 시연은 하랑 PC에서 녹화한다(Remote Control, OBS 등). 파일을 `video/raw/<id>.mp4`로 두고 edit.json에서 `src`를 지정한다.
+- 데스크톱·모바일 앱, 하드웨어 시연은 사용자 PC에서 녹화한다(Remote Control, OBS 등). 파일을 `video/raw/<id>.mp4`로 두고 edit.json에서 `src`를 지정한다.
 
 ## 5. 편집 (ffmpeg)
 `video/edit.json`(형식은 `scripts/edit.py` 맨 위 설명):
@@ -66,13 +66,13 @@ python3 <이 스킬 폴더>/scripts/edit.py video/edit.json --manifest video/nar
 ## 6. 자연스럽게, 수준 있게
 - 전환은 컷 위주, 필요하면 0.3초 이하 크로스페이드. 회전·줌 전환, 글자 튀어나오는 애니메이션, AI 생성 스톡 영상은 쓰지 않는다.
 - 확대는 장면당 한 번, 결과가 나오는 곳에만.
-- 로딩·응답 시간을 다 자르지 않는다. 실제로 동작한다는 느낌이 남게 1초 안팎은 둔다. 3초 넘게 기다리면 그 구간만 2배속으로 줄이고 자막에 "실제 시간 n초"를 적는다.
+- 로딩·응답 시간을 다 자르지 않는다. 실제로 동작한다는 느낌이 남게 1초 안팎은 둔다. 기다림이 길어 녹화가 나레이션보다 길면 record.mjs가 경고한다. 그 장면은 edit.json에 `"fit": "speed"`로 빠르게 맞추고, 1.5배 넘게 빨라지면 대본에 "실제로는 n초 걸립니다"를 넣어 솔직하게 말한다.
 - 결과 화면은 2초 이상 멈춘다.
 
 ## 7. 점검과 전달
 1. `contest-kit/references/video-checklist.md`로 점검하고 `video/CHECK.md`에 결과를 남긴다. 확인용으로 몇 프레임을 뽑아(`ffmpeg -ss <초> -i final.mp4 -frames:v 1`) 직접 본다: 첫 프레임, 제목, 시연 결과, 마지막.
 2. 음량 확인: `ffmpeg -i final.mp4 -af ebur128 -f null -`의 Integrated가 -14 안팎인지.
-3. 하랑에게 `video/final.mp4` 경로와 2~3줄 요약(길이, 장면 수, 확인할 곳)을 보내고 확인을 받는다. 영상 파일은 크기 때문에 git에 넣지 않는다(`video/raw/`, `*.mp4`는 `.gitignore`). 프로젝트 파일 폴더가 있으면 거기에 복사해 붙인다.
-4. 하랑이 "올려"라고 하면 `skywith:contest-submit`의 업로드 단계로 넘긴다.
+3. 사용자에게 `video/final.mp4` 경로와 2~3줄 요약(길이, 장면 수, 확인할 곳)을 보내고 확인을 받는다. 영상 파일은 크기 때문에 git에 넣지 않는다(`video/raw/`, `*.mp4`는 `.gitignore`). 프로젝트 파일 폴더가 있으면 거기에 복사해 붙인다.
+4. 사용자가 "올려"라고 하면 `skywith:contest-submit`의 업로드 단계로 넘긴다.
 
 진행 기록 `5-video` `done`, link `video/final.mp4`.

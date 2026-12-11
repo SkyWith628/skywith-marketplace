@@ -14,7 +14,8 @@ edit.json 예:
   "subtitles": true, "font": "Noto Sans CJK KR",
   "out": "video/final.mp4"
 }
-장면 길이는 manifest의 (나레이션 길이 + gap)을 따른다. 그래서 narration.srt 시각과 그대로 맞는다.
+장면 길이는 manifest의 (나레이션 길이 + gap)을 따르고(또는 shot의 "seconds"), 자막은 실제로 놓인 위치로 다시 만든다.
+녹화가 장면보다 길면 뒤가 잘린다. "fit": "speed"를 주면 장면 전체를 빠르게 해서 길이에 맞춘다.
 """
 from __future__ import annotations
 
@@ -34,6 +35,20 @@ def run(cmd: list[str], dry: bool) -> None:
     print("$ " + " ".join(cmd if len(cmd) < 40 else cmd[:40] + ["..."]))
     if not dry:
         subprocess.run(cmd, check=True)
+
+
+def srt_time(seconds: float) -> str:
+    ms = int(round(seconds * 1000))
+    h, ms = divmod(ms, 3_600_000)
+    m, ms = divmod(ms, 60_000)
+    sec, ms = divmod(ms, 1000)
+    return f"{h:02}:{m:02}:{sec:02},{ms:03}"
+
+
+def probe_duration(path: Path) -> float:
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+                         capture_output=True, text=True, check=True).stdout.strip()
+    return float(out or 0)
 
 
 def font_file(name: str) -> str:
@@ -88,21 +103,29 @@ def main() -> int:
     tmp = Path(tempfile.mkdtemp(prefix="contest-video-"))
     parts: list[Path] = []
     starts: list[tuple[Path, float]] = []
+    cues: list[tuple[float, float, str]] = []
     cursor = 0.0
     for shot in cfg["shots"]:
         sid = shot["id"]
         length = float(shot.get("seconds", lines[sid]["duration"] + gap if sid in lines else 3.0))
         src = Path(shot.get("src", args.raw / f"{sid}.webm"))
+        speed = ""
+        if shot.get("fit") == "speed" and not args.dry_run:
+            raw_len = probe_duration(src) - float(shot.get("trim_start", 0))
+            if raw_len > length + 0.05:
+                speed = f"setpts=PTS*{length / raw_len:.5f},"
+                print(f"{sid}: {raw_len:.1f}초를 {length:.1f}초로 빠르게 ({raw_len / length:.2f}배)")
         vf = (
-            f"fps={FPS},scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:color=white,"
-            f"tpad=stop_mode=clone:stop_duration={length}" + zoom_filter(shot.get("zoom", [])) + ",format=yuv420p"
+            speed + f"fps={FPS},scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:color=white,"
+            f"tpad=stop_mode=clone:stop_duration={length},trim=duration={length:.3f}" + zoom_filter(shot.get("zoom", [])) + ",format=yuv420p"
         )
         part = tmp / f"{sid}.mp4"
-        run(["ffmpeg", "-y", "-v", "error", "-ss", str(shot.get("trim_start", 0)), "-i", str(src), "-t", f"{length:.3f}",
+        run(["ffmpeg", "-y", "-v", "error", "-ss", str(shot.get("trim_start", 0)), "-i", str(src),
              "-vf", vf, "-an", "-c:v", "libx264", "-preset", "medium", "-crf", "16", str(part)], args.dry_run)
         parts.append(part)
         if sid in lines:
             starts.append((narr_dir / lines[sid]["file"], cursor))
+            cues.append((cursor, cursor + lines[sid]["duration"], lines[sid]["text"]))
         cursor += length
 
     listing = tmp / "parts.txt"
@@ -126,12 +149,14 @@ def main() -> int:
             sub_file = tmp / "sub.txt"
             sub_file.write_text(title["sub"], encoding="utf-8")
             vfilters.append(f"drawtext=fontfile='{ffile}':textfile='{sub_file}':fontsize=34:fontcolor=white@0.85:x=96:y=132:alpha='{fade}':enable='lt(t\\,{secs})'")
-    srt = narr_dir / "narration.srt"
-    if cfg.get("subtitles", True) and srt.exists():
+    # 자막은 실제 배치한 위치(cues)로 다시 만든다. 장면을 빼거나 길이를 바꿔도 소리와 맞는다.
+    srt = tmp / "final.srt"
+    srt.write_text("".join(f"{i}\n{srt_time(a)} --> {srt_time(b)}\n{t}\n\n" for i, (a, b, t) in enumerate(cues, 1)), encoding="utf-8")
+    if not ffile and (title or cfg.get("subtitles", True)):
+        print(f"경고: 글꼴 '{font}'을 찾지 못했습니다 (apt-get install fonts-noto-cjk). 제목은 빠지고 자막은 대체 글꼴로 나옵니다.", file=sys.stderr)
+    if cfg.get("subtitles", True) and cues:
         style = f"FontName={font},FontSize=20,PrimaryColour=&H00FFFFFF,BackColour=&H90000000,BorderStyle=3,Outline=8,Shadow=0,MarginV=48"
         vfilters.append(f"subtitles='{srt}':force_style='{style}'")
-    elif not ffile and title:
-        print(f"경고: 글꼴 '{font}'을 찾지 못해 제목을 넣지 않았습니다 (apt-get install fonts-noto-cjk).", file=sys.stderr)
 
     # 소리: 문장별 나레이션을 제자리에 두고, 배경음은 나레이션이 나올 때 줄인다.
     cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(joined)]

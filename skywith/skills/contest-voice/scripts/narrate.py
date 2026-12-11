@@ -82,6 +82,7 @@ def main() -> int:
     ap.add_argument("--voice-config", type=Path, required=True)
     ap.add_argument("--out", type=Path, default=Path("video/narration"))
     ap.add_argument("--only", nargs="*", help="이 id만 다시 만든다")
+    ap.add_argument("--force", action="store_true", help="이미 있는 문장도 모두 다시 만든다(크레딧 사용)")
     ap.add_argument("--gap", type=float, default=0.35, help="srt 계산용 문장 사이 쉼(초). 편집 때 같은 값을 쓴다")
     args = ap.parse_args()
 
@@ -108,7 +109,8 @@ def main() -> int:
     for i, line in enumerate(lines):
         sid, text = line["id"], line["text"].strip()
         mp3, timing = args.out / f"{sid}.mp3", args.out / f"{sid}.json"
-        if args.only is None or sid in args.only or not mp3.exists():
+        redo = args.force or (args.only is not None and sid in args.only)
+        if redo or not mp3.exists() or not timing.exists():
             body: dict[str, object] = {"text": text, "model_id": model_id}
             if settings:
                 body["voice_settings"] = settings
@@ -125,6 +127,9 @@ def main() -> int:
         align = json.loads(timing.read_text(encoding="utf-8"))
         ends = align.get("character_end_times_seconds") or [0.0]
         duration = float(ends[-1])
+        if duration <= 0:
+            print(f"{sid}: 타이밍 정보가 비어 있습니다. --only {sid} 로 다시 만드세요.", file=sys.stderr)
+            return 3
         manifest.append({"id": sid, "file": mp3.name, "start": round(cursor, 3), "duration": round(duration, 3), "text": text})
         srt += [str(i + 1), f"{srt_time(cursor)} --> {srt_time(cursor + duration)}", text, ""]
         cursor += duration + args.gap

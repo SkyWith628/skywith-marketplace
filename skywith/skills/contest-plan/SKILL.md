@@ -14,7 +14,7 @@ description: 공모전·해커톤 주제가 정해진 뒤 심사 기준에 맞�
 - 사용자 흐름: 데모 영상 순서 그대로 3~6단계.
 - 아키텍처: 구성 요소와 데이터 흐름. 필요하면 `skywith:stack-diagram`으로 그림을 만든다.
 - 데이터: 데모에 쓸 실제형 데이터 출처(공개 데이터셋, 직접 만든 가상 데이터). 실존 인물 개인정보는 쓰지 않는다.
-- 외부 API·키: 무엇이 필요하고 누가 발급하나(하랑이 할 일).
+- 외부 API·키: 무엇이 필요하고 누가 발급하나(사용자가 할 일).
 - 위험과 대안: 막히면 무엇을 뺄지(컷 라인).
 - 도메인 규칙: LLM·에이전트면 `skywith:llm-agent`, 학습·추론이면 `skywith:ai-ml`, 배포면 `skywith:deploy`를 함께 따른다.
 
@@ -24,7 +24,7 @@ description: 공모전·해커톤 주제가 정해진 뒤 심사 기준에 맞�
 - 대시보드 캘린더: `contest-hub/automation/schema.md`의 DB에서 이 대회 `contests` 문서를 읽어 `plan` 필드만 `{milestones:[{date:"MM/DD",label}], updatedAt}`로 update한다(ifVersion 필수, status·checklist는 건드리지 않는다). 아침 브리핑 작업이 이걸 캘린더에 옮긴다. DB 쓰기가 안 되면 건너뛴다.
 
 ## 4. 저장소
-- 제출 코드는 규정상 별도 공개 저장소에서 만든다. 이름을 제안하고, 뼈대는 `contest-hub/automation/templates/public-repo/`. 공개 저장소 생성은 STATUS.md 하랑이 할 일로 올린다(하랑이 만들어 달라고 하면 만든다).
+- 제출 코드는 규정상 별도 공개 저장소에서 만든다. 이름을 제안하고, 뼈대는 `contest-hub/automation/templates/public-repo/`. 공개 저장소 생성은 STATUS.md 사용자가 할 일로 올린다(사용자가 만들어 달라고 하면 만든다).
 - 대회 폴더 `CLAUDE.md`에 확정 주제·스택·검증 명령을 적는다(`mode: work`).
 
 ## 5. 끝

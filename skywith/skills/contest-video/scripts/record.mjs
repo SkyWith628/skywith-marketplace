@@ -33,7 +33,14 @@ if (fs.existsSync(manifestFile)) {
 }
 const outDir = opt('--out', 'video/raw');
 const onlyAt = args.indexOf('--only');
-const only = onlyAt >= 0 ? new Set(args.slice(onlyAt + 1).filter((a) => !a.startsWith('--'))) : null;
+let only = null;
+if (onlyAt >= 0) {
+  only = new Set();
+  for (const a of args.slice(onlyAt + 1)) {
+    if (a.startsWith('--')) break;
+    only.add(a);
+  }
+}
 fs.mkdirSync(outDir, { recursive: true });
 
 const viewport = plan.viewport ?? { width: 1920, height: 1080 };
@@ -166,6 +173,7 @@ try {
     const target = (durations[shot.id] ?? shot.minSeconds ?? 0) * 1000;
     const left = target - (Date.now() - started);
     if (left > 0) await sleep(left + 300);
+    else if (target > 0) console.warn(`경고 ${shot.id}: 녹화가 나레이션보다 ${(-left / 1000).toFixed(1)}초 깁니다. edit.json에서 "fit": "speed"로 맞추거나 trim_start로 앞을 자르세요.`);
     await page.screencast.stop();
     await context.close();
     console.log(`녹화 ${shot.id} ${((Date.now() - started) / 1000).toFixed(1)}초 → ${out}`);

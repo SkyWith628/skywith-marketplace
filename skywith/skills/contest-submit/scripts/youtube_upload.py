@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""YouTube에 영상을 올린다 (기본 일부공개). 하랑 PC에서만 실행한다.
+"""YouTube에 영상을 올린다 (기본 일부공개). 사용자 PC에서만 실행한다.
 
-준비 (한 번만, 하랑이 직접):
+준비 (한 번만, 사용자가 직접):
   1. Google Cloud Console에서 YouTube Data API v3를 켜고 OAuth 클라이언트(데스크톱 앱)를 만든다.
   2. 받은 JSON을 ~/.config/contest-hub/youtube-client.json 에 둔다 (git 밖).
   3. pip install google-api-python-client google-auth-oauthlib
@@ -41,6 +41,10 @@ def credentials():
         creds = InstalledAppFlow.from_client_secrets_file(str(client), SCOPES).run_local_server(port=0)
     CONF.mkdir(parents=True, exist_ok=True)
     token.write_text(creds.to_json(), encoding="utf-8")
+    try:
+        token.chmod(0o600)
+    except OSError:
+        pass
     return creds
 
 

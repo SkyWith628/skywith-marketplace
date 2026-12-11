@@ -24,10 +24,10 @@ Devpost형 기본 필드: Inspiration / What it does / How we built it / Challen
 - 개인 참가면 1인칭 단수("저는", "I").
 
 ## 3. 말투 다듬기
-`skywith:contest-kit`의 `references/human-tone.md`로 한 번 훑고, `contest-hub/profile/style/`에 하랑 글 요약이 있으면 말버릇을 맞춘다. 마지막으로 소리 내어 읽듯이 다시 읽는다.
+`skywith:contest-kit`의 `references/human-tone.md`로 한 번 훑고, `contest-hub/profile/style/`에 사용자 글 요약이 있으면 말버릇을 맞춘다. 마지막으로 소리 내어 읽듯이 다시 읽는다.
 
 ## 4. 영문 (해외 대회)
-영문을 먼저 쓰고 국문 대조본을 아래에 둔다(하랑 확인용). 원어민 검수 패스를 따로 한 번 더 한다: 직역, 관사, 시제, 콩글리시, 미국식 철자, 지나치게 화려한 단어.
+영문을 먼저 쓰고 국문 대조본을 아래에 둔다(사용자 확인용). 원어민 검수 패스를 따로 한 번 더 한다: 직역, 관사, 시제, 콩글리시, 미국식 철자, 지나치게 화려한 단어.
 
 ## 5. 함께 만드는 것
 - `video/DESCRIPTION.md`: 영상 설명란(한 줄 요약, 링크, 사용 기술, 음악 출처).
@@ -35,4 +35,4 @@ Devpost형 기본 필드: Inspiration / What it does / How we built it / Challen
 - 발표 자료가 필요하면 Canva 스킬로 만든다.
 
 ## 6. 끝
-하랑에게 필드별 글자 수 표와 확인할 곳을 짧게 보여 준다. 진행 기록 `7-writeup` `done`.
+사용자에게 필드별 글자 수 표와 확인할 곳을 짧게 보여 준다. 진행 기록 `7-writeup` `done`.
