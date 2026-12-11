@@ -455,3 +455,11 @@ test('verify: 실패 지문은 실행 시간·시각을 무시한다', () => {
   assert.equal(a, b);
   assert.notEqual(a, c);
 });
+
+test('guard: 원격 URL에서 GitHub owner/repo를 뽑는다 (클라우드 REST 폴백용)', () => {
+  assert.equal(guard.githubSlug('https://github.com/SkyWith628/contest-hub'), 'SkyWith628/contest-hub');
+  assert.equal(guard.githubSlug('https://github.com/SkyWith628/contest-hub.git'), 'SkyWith628/contest-hub');
+  assert.equal(guard.githubSlug('git@github.com:SkyWith628/skywith-marketplace.git'), 'SkyWith628/skywith-marketplace');
+  assert.equal(guard.githubSlug('https://gitlab.com/a/b'), null);
+  assert.equal(guard.githubSlug(''), null);
+});

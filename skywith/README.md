@@ -57,7 +57,8 @@
 
 ## 한계
 - 훅은 Node가 있어야 동작한다(`node --version`으로 확인). 규칙 파일을 못 읽어도 세션은 막지 않는다.
-- 클라우드 세션에는 사용자 범위 플러그인이 적용되지 않는다.
+- 로컬에 설치한 플러그인은 클라우드 세션에 적용되지 않는다. 클라우드(claude.ai 채팅·Cowork·Claude Code 클라우드 세션)에서 쓰려면 claude.ai **Customize > Plugins > Add > Add marketplace**에 `SkyWith628/skywith-marketplace`를 추가하고 `skywith`를 설치한다. 계정에 설치한 플러그인은 클라우드 세션에 `skywith@synced`로 들어가고, 이 레포에 푸시하면 자동 갱신된다. 로컬에 `skywith@skywith-local`이 있으면 로컬 쪽이 우선 로드되고 synced 사본은 로드되지 않는다(중복 없음).
+- claude.ai 채팅은 스킬만 읽고 에이전트·훅은 무시한다. 클라우드 세션(Claude Code)은 훅도 돈다. `gh repo view`(GraphQL)가 막히므로 가드 훅은 공개 여부를 REST(`gh api repos/<owner>/<repo>`)로 다시 확인한다.
 - 같은 이름의 스킬을 `~/.claude/skills/`나 프로젝트 `.claude/skills/`에 다시 만들면 이중 로드된다.
 - 전역 규칙을 다른 곳(`~/.claude/CLAUDE.md`, 프로젝트 `.claude/CLAUDE.md`)에도 복사해 두면 두 번 로드된다. 규칙은 이 플러그인 한 곳에만 둔다.
 
