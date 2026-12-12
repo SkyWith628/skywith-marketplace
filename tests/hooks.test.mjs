@@ -81,7 +81,18 @@ test('guard: 잃을 게 없는 reset --hard(깨끗한 clone을 origin에 맞추�
   assert.match(guard.decide('git reset --hard', dir, () => 'PRIVATE'), /reset --hard/);
   // 저장소가 아니거나 ref가 없다 → 묻는다
   assert.equal(guard.resetLosesNothing(os.tmpdir(), 'HEAD'), false);
+  // 대상 ref가 아직 없으면(fetch 전) 원격 브랜치에 HEAD가 다 있는지 본다
   assert.equal(guard.resetLosesNothing(dir, 'nope/main'), false);
+  git('reset', '-q');
+  fs.rmSync(path.join(dir, 'f.txt'));
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  assert.equal(guard.resetLosesNothing(dir, 'nope/main'), true);
+  assert.equal(guard.resetLosesNothing(dir, 'base'), true);
+  // 로컬 origin/main이 예전 커밋이고 HEAD만 최신일 때(클라우드 복원): 원격 끝 커밋으로 판단한다
+  git('update-ref', 'refs/remotes/origin/main', 'base');
+  const headSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dir, encoding: 'utf8' }).trim();
+  assert.equal(guard.resetLosesNothing(dir, 'origin/main', () => []), false);
+  assert.equal(guard.resetLosesNothing(dir, 'origin/main', () => [headSha]), true);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
