@@ -10,12 +10,19 @@ edit.json 예:
     {"id": "s02"}
   ],
   "title": {"text": "무엇을, 누구를 위해 한 줄", "sub": "작품 이름", "seconds": 4},
+  "cover": {"shot": "s03", "at": 2.5, "intro": 1.5},
   "bgm": "video/assets/bgm.mp3", "bgm_volume": 0.12,
   "subtitles": true, "font": "Noto Sans CJK KR",
   "out": "video/final.mp4"
 }
 장면 길이는 manifest의 (나레이션 길이 + gap)을 따르고(또는 shot의 "seconds"), 자막은 실제로 놓인 위치로 다시 만든다.
 녹화가 장면보다 길면 뒤가 잘린다. "fit": "speed"를 주면 장면 전체를 빠르게 해서 길이에 맞춘다.
+
+표지(cover): title이 있으면 기본으로 만든다. "cover": false면 끈다.
+- video/cover.png (1280x720, YouTube 썸네일용): 장면 shot의 at초 화면 위에 제목(title.text)과 부제(title.sub).
+  shot·at을 안 주면 확대(zoom)가 있는 마지막 장면의 확대 한가운데, 없으면 첫 장면 60% 지점.
+- 영상 맨 앞 표지 카드: 같은 그림(1920x1080)을 intro초(기본 1.5, 0이면 없음) 보여 준 뒤 시작한다.
+  표지 카드가 있으면 첫 장면 위 제목 띠는 그리지 않는다(같은 말을 두 번 하지 않게).
 """
 from __future__ import annotations
 
@@ -23,6 +30,7 @@ import argparse
 import json
 import shutil
 import subprocess
+import unicodedata
 import sys
 import tempfile
 from pathlib import Path
@@ -51,30 +59,97 @@ def probe_duration(path: Path) -> float:
     return float(out or 0)
 
 
-def font_file(name: str) -> str:
+def _fc(args: list[str]) -> str:
     try:
-        out = subprocess.run(["fc-match", "-f", "%{file}", name], capture_output=True, text=True, check=True).stdout.strip()
-        return out
+        return subprocess.run(["fc-" + args[0], *args[1:]], capture_output=True, text=True, check=True).stdout.strip()
     except (OSError, subprocess.CalledProcessError):
         return ""
+
+
+def font_file(name: str) -> tuple[str, str]:
+    """(글꼴 파일, 실제 글꼴 이름). fc-match는 없는 글꼴도 대체 글꼴을 돌려주므로 이름을 확인한다.
+    요청한 글꼴이 없으면 한글을 그릴 수 있는 다른 글꼴을 쓰고, 그것도 없으면 ("", "")."""
+    got = _fc(["match", "-f", "%{family}\n%{file}", name]).split("\n")
+    if len(got) == 2 and name.lower() in got[0].lower():
+        return got[1], name
+    ko = [l for l in _fc(["list", ":lang=ko", "file", "family"]).splitlines() if ":" in l]
+    if not ko:
+        return "", ""
+    # Noto·Nanum 같은 본문용 글꼴을 먼저, 비트맵·Mono는 뒤로.
+    ko.sort(key=lambda l: (not any(k in l for k in ("Noto", "Nanum", "Pretendard")), "Mono" in l or "Unifont" in l))
+    path, fam = ko[0].split(":", 1)
+    return path.strip(), fam.strip().split(",")[0]
+
+
+def text_width(text: str) -> float:
+    """대략적인 글자 폭(한글·전각 1, 나머지 0.55)."""
+    return sum(1.0 if unicodedata.east_asian_width(c) in "WF" else 0.55 for c in text)
+
+
+def wrap(text: str, width: float) -> list[str]:
+    """단어 단위로 width 폭(text_width 기준)에 맞춰 줄을 나눈다."""
+    lines: list[str] = []
+    cur = ""
+    for word in text.split():
+        trial = f"{cur} {word}".strip()
+        if cur and text_width(trial) > width:
+            lines.append(cur)
+            cur = word
+        else:
+            cur = trial
+    if cur:
+        lines.append(cur)
+    return lines
+
+
+def cover_filter(ffile: str, tmp: Path, title: dict, w: int, h: int) -> str:
+    """앱 화면 위에 아래쪽 어두운 띠와 큰 제목(최대 2줄)·부제를 올린다. 길면 글자를 줄인다."""
+    k = w / 1280
+    margin = 72 * k
+    for base in (76, 68, 60, 54, 48):
+        size = int(base * k)
+        lines = wrap(title["text"], (w - 2 * margin) / size)
+        if len(lines) <= 2 and all(text_width(l) * size <= w - 2 * margin for l in lines):
+            break
+    lines = lines[:2]
+    text = tmp / f"cover-title-{w}.txt"
+    text.write_text("\n".join(lines), encoding="utf-8")
+    line_h = int(size * 1.45)  # drawtext 줄 높이(CJK 글꼴은 글자 크기의 약 1.45배)
+    sub = title.get("sub", "")
+    sub_size = int(36 * k)
+    pad = int(44 * k)
+    band = pad + int(24 * k) + len(lines) * line_h + (int(sub_size * 1.6) if sub else 0) + pad
+    top = h - band
+    f = [
+        f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}",
+        f"drawbox=x=0:y={top}:w=iw:h={band}:color=black@0.74:t=fill",
+        f"drawbox=x={int(margin)}:y={top + pad}:w={int(64 * k)}:h={max(2, int(8 * k))}:color=0xFFC83D:t=fill",
+        f"drawtext=fontfile='{ffile}':textfile='{text}':fontsize={size}:fontcolor=white"
+        f":line_spacing=0:x={int(margin)}:y={top + pad + int(24 * k)}",
+    ]
+    if sub:
+        sf = tmp / f"cover-sub-{w}.txt"
+        sf.write_text(sub, encoding="utf-8")
+        f.append(f"drawtext=fontfile='{ffile}':textfile='{sf}':fontsize={sub_size}:fontcolor=white@0.85"
+                 f":x={int(margin)}:y={h - pad - sub_size}")
+    return ",".join(f)
 
 
 def zoom_filter(zooms: list[dict]) -> str:
     """시간에 따라 확대했다가 돌아오는 필터. 확대 구간이 없으면 빈 문자열."""
     if not zooms:
         return ""
-    z_terms, x_terms, y_terms = [], [], []
-    for z in zooms:
+    z_terms = []
+    # 확대 구간 밖에서는 가운데(0.5)를 기준으로 한다. x·y가 0(왼쪽·위 끝)이어도 그대로 쓴다.
+    xexpr = yexpr = "0.5"
+    for z in reversed(zooms):
         a, d, s = float(z["at"]), float(z["dur"]), float(z.get("scale", 1.3))
         ramp = f"clip((t-{a})/{RAMP}\\,0\\,1)*clip(({a + d}-t)/{RAMP}\\,0\\,1)"
         z_terms.append(f"({s - 1})*{ramp}")
         inside = f"between(t\\,{a}\\,{a + d})"
-        x_terms.append(f"{inside}*{float(z.get('x', 0.5))}")
-        y_terms.append(f"{inside}*{float(z.get('y', 0.5))}")
+        xexpr = f"if({inside}\\,{float(z.get('x', 0.5))}\\,{xexpr})"
+        yexpr = f"if({inside}\\,{float(z.get('y', 0.5))}\\,{yexpr})"
     zexpr = "1+" + "+".join(z_terms)
-    # 확대 구간 밖에서는 가운데(0.5)를 기준으로 한다.
-    xexpr = f"if(gt({'+'.join(x_terms)}\\,0)\\,{'+'.join(x_terms)}\\,0.5)"
-    yexpr = f"if(gt({'+'.join(y_terms)}\\,0)\\,{'+'.join(y_terms)}\\,0.5)"
     return (
         f",scale=w='trunc({W}*({zexpr})/2)*2':h='trunc({H}*({zexpr})/2)*2':eval=frame"
         f",crop={W}:{H}:x='(in_w-{W})*({xexpr})':y='(in_h-{H})*({yexpr})'"
@@ -100,11 +175,29 @@ def main() -> int:
     out = Path(cfg.get("out", "video/final.mp4"))
     out.parent.mkdir(parents=True, exist_ok=True)
 
+    # 글꼴: 없는 글꼴을 대체 글꼴로 조용히 바꾸면 한글 제목이 네모(□)로 나온다. 먼저 확인한다.
+    font = cfg.get("font", "Noto Sans CJK KR")
+    ffile, font_used = font_file(font)
+    title = cfg.get("title")
+    if not ffile and (title or cfg.get("subtitles", True)):
+        print(f"한글 글꼴이 없습니다. 'apt-get install -y fonts-noto-cjk' 후 다시 실행하세요 (요청 글꼴: {font}).", file=sys.stderr)
+        return 2
+    if ffile and font_used != font:
+        print(f"경고: 글꼴 '{font}'이 없어 '{font_used}'({ffile})로 대신합니다. 원하는 글꼴은 'apt-get install -y fonts-noto-cjk'.", file=sys.stderr)
+
+    cover = cfg.get("cover", {})
+    if cover is True:
+        cover = {}
+    if not title or cover is False:
+        cover = None
+    intro = float(cover.get("intro", 1.5)) if cover is not None else 0.0
+
     tmp = Path(tempfile.mkdtemp(prefix="contest-video-"))
     parts: list[Path] = []
+    shot_parts: dict[str, tuple[Path, float]] = {}
     starts: list[tuple[Path, float]] = []
     cues: list[tuple[float, float, str]] = []
-    cursor = 0.0
+    cursor = intro
     for shot in cfg["shots"]:
         sid = shot["id"]
         length = float(shot.get("seconds", lines[sid]["duration"] + gap if sid in lines else 3.0))
@@ -123,10 +216,45 @@ def main() -> int:
         run(["ffmpeg", "-y", "-v", "error", "-ss", str(shot.get("trim_start", 0)), "-i", str(src),
              "-vf", vf, "-an", "-c:v", "libx264", "-preset", "medium", "-crf", "16", str(part)], args.dry_run)
         parts.append(part)
+        shot_parts[sid] = (part, length)
         if sid in lines:
             starts.append((narr_dir / lines[sid]["file"], cursor))
             cues.append((cursor, cursor + lines[sid]["duration"], lines[sid]["text"]))
         cursor += length
+
+    if cover is not None:
+        # 표지 바탕 화면 고르기: 지정한 장면·시각, 없으면 확대가 있는 마지막 장면의 확대 한가운데.
+        shots = cfg["shots"]
+        pick = cover.get("shot")
+        at = cover.get("at")
+        if pick is None:
+            zoomed = [sh for sh in shots if sh.get("zoom")]
+            if zoomed:
+                pick = zoomed[-1]["id"]
+                z = zoomed[-1]["zoom"][0]
+                at = at if at is not None else float(z["at"]) + float(z["dur"]) / 2
+            else:
+                pick = shots[0]["id"]
+        if pick not in shot_parts:
+            print(f"표지 장면 '{pick}'이 shots에 없습니다.", file=sys.stderr)
+            return 2
+        part, length = shot_parts[pick]
+        at = min(float(at if at is not None else length * 0.6), max(0.0, length - 0.05))
+        frame = tmp / "cover-frame.png"
+        run(["ffmpeg", "-y", "-v", "error", "-ss", f"{at:.3f}", "-i", str(part), "-frames:v", "1", "-update", "1", str(frame)], args.dry_run)
+        cover_png = Path(cover.get("out", out.parent / "cover.png"))
+        run(["ffmpeg", "-y", "-v", "error", "-i", str(frame), "-vf", cover_filter(ffile, tmp, title, 1280, 720),
+             "-frames:v", "1", "-update", "1", str(cover_png)], args.dry_run)
+        print(f"표지 {cover_png} ({pick} {at:.1f}초 화면)")
+        if intro > 0:
+            card = tmp / "cover-1080.png"
+            run(["ffmpeg", "-y", "-v", "error", "-i", str(frame), "-vf", cover_filter(ffile, tmp, title, W, H),
+                 "-frames:v", "1", "-update", "1", str(card)], args.dry_run)
+            intro_part = tmp / "intro.mp4"
+            run(["ffmpeg", "-y", "-v", "error", "-loop", "1", "-framerate", str(FPS), "-i", str(card), "-t", f"{intro:.3f}",
+                 "-vf", f"fps={FPS},format=yuv420p", "-an", "-c:v", "libx264", "-preset", "medium", "-crf", "16", str(intro_part)],
+                args.dry_run)
+            parts.insert(0, intro_part)
 
     listing = tmp / "parts.txt"
     listing.write_text("".join(f"file '{p}'\n" for p in parts), encoding="utf-8")
@@ -134,11 +262,9 @@ def main() -> int:
     run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(listing), "-c", "copy", str(joined)], args.dry_run)
 
     # 영상 위 글자: 첫 장면 제목(위쪽 띠, 자막과 겹치지 않게), 나레이션 자막(반투명 상자).
-    font = cfg.get("font", "Noto Sans CJK KR")
-    ffile = font_file(font)
+    # 표지 카드가 앞에 있으면 제목 띠는 생략한다.
     vfilters: list[str] = []
-    title = cfg.get("title")
-    if title and ffile:
+    if title and intro <= 0:
         secs = float(title.get("seconds", 4))
         fade = f"if(lt(t\\,0.3)\\,t/0.3\\,if(gt(t\\,{secs - 0.4})\\,max(0\\,({secs}-t)/0.4)\\,1))"
         text_file = tmp / "title.txt"
@@ -152,10 +278,10 @@ def main() -> int:
     # 자막은 실제 배치한 위치(cues)로 다시 만든다. 장면을 빼거나 길이를 바꿔도 소리와 맞는다.
     srt = tmp / "final.srt"
     srt.write_text("".join(f"{i}\n{srt_time(a)} --> {srt_time(b)}\n{t}\n\n" for i, (a, b, t) in enumerate(cues, 1)), encoding="utf-8")
-    if not ffile and (title or cfg.get("subtitles", True)):
-        print(f"경고: 글꼴 '{font}'을 찾지 못했습니다 (apt-get install fonts-noto-cjk). 제목은 빠지고 자막은 대체 글꼴로 나옵니다.", file=sys.stderr)
     if cfg.get("subtitles", True) and cues:
-        style = f"FontName={font},FontSize=20,PrimaryColour=&H00FFFFFF,BackColour=&H90000000,BorderStyle=3,Outline=8,Shadow=0,MarginV=48"
+        # BorderStyle=4: 줄 전체에 BackColour 상자(반투명). 3은 OutlineColour 불투명 상자에 위쪽이 톱니처럼 나온다.
+        style = (f"FontName={font_used},FontSize=20,PrimaryColour=&H00FFFFFF,BackColour=&H60000000,"
+                 "BorderStyle=4,Outline=1,Shadow=0,MarginV=26")
         vfilters.append(f"subtitles='{srt}':force_style='{style}'")
 
     # 소리: 문장별 나레이션을 제자리에 두고, 배경음은 나레이션이 나올 때 줄인다.
