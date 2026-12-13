@@ -27,7 +27,9 @@ if (!shotsFile) {
 const plan = JSON.parse(fs.readFileSync(shotsFile, 'utf8'));
 const manifestFile = opt('--manifest', 'video/narration/manifest.json');
 const durations = {};
-if (fs.existsSync(manifestFile)) {
+if (!fs.existsSync(manifestFile)) {
+  console.warn(`경고: 나레이션 manifest(${manifestFile})가 없어 장면 길이를 나레이션에 맞추지 않습니다. contest-voice를 먼저 돌리거나 --manifest로 경로를 주세요.`);
+} else {
   const m = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
   for (const l of m.lines) durations[l.id] = l.duration + (m.gap ?? 0.35);
 }
@@ -53,8 +55,8 @@ const CURSOR = `(() => {
   const add = () => {
     const c = document.createElement('div');
     c.id = '__demo_cursor';
-    c.style.cssText = 'position:fixed;left:0;top:0;width:22px;height:22px;z-index:2147483647;pointer-events:none;transform:translate(-3px,-2px);transition:transform 80ms ease-out';
-    c.innerHTML = '<svg width="22" height="22" viewBox="0 0 22 22"><path d="M3 2 L3 18 L7.5 14 L10.5 20.5 L13 19.3 L10.1 13 L16 13 Z" fill="#111" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>';
+    c.style.cssText = 'position:fixed;left:0;top:0;width:30px;height:30px;z-index:2147483647;pointer-events:none;transform:translate(-3px,-2px);transition:transform 80ms ease-out';
+    c.innerHTML = '<svg width="30" height="30" viewBox="0 0 22 22"><path d="M3 2 L3 18 L7.5 14 L10.5 20.5 L13 19.3 L10.1 13 L16 13 Z" fill="#111" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>';
     document.documentElement.appendChild(c);
     let x = -50, y = -50;
     addEventListener('mousemove', (e) => { x = e.clientX; y = e.clientY; c.style.left = x + 'px'; c.style.top = y + 'px'; }, true);
@@ -96,7 +98,8 @@ async function pointAt(page, selector) {
 async function runStep(page, s, base) {
   switch (s.do) {
     case 'goto':
-      await page.goto(new URL(s.url, base).toString(), { waitUntil: 'networkidle' });
+      // networkidle은 폴링·SSE가 있는 앱에서 끝나지 않으므로 기본은 load. 필요하면 waitFor로 기다린다.
+      await page.goto(new URL(s.url, base).toString(), { waitUntil: s.waitUntil ?? plan.waitUntil ?? 'load' });
       break;
     case 'move':
       if (s.selector) await pointAt(page, s.selector);
@@ -111,9 +114,12 @@ async function runStep(page, s, base) {
       break;
     }
     case 'type': {
-      const loc = await pointAt(page, s.selector);
+      await pointAt(page, s.selector);
       await sleep(jitter(150, 300));
-      await loc.click();
+      // loc.click()은 커서를 요소 정중앙으로 순간이동시키므로 지금 위치에서 누른다.
+      await page.mouse.down();
+      await sleep(jitter(50, 90));
+      await page.mouse.up();
       for (const ch of s.text) {
         await page.keyboard.type(ch);
         await sleep(ch === ' ' ? jitter(60, 160) : jitter(35, 110));
@@ -146,38 +152,67 @@ async function runStep(page, s, base) {
 }
 
 const browser = await chromium.launch();
+const failed = [];
+let context = null;
+let page = null;
 try {
   for (const shot of plan.shots) {
     if (only && !only.has(shot.id)) continue;
-    const context = await browser.newContext({
-      viewport,
-      deviceScaleFactor: 1,
-      locale: plan.locale ?? 'ko-KR',
-      timezoneId: plan.timezone ?? 'Asia/Seoul',
-      colorScheme: plan.colorScheme ?? 'light',
-      ...(plan.storageState ? { storageState: plan.storageState } : {}),
-    });
-    await context.addInitScript(CURSOR);
-    const page = await context.newPage();
     const out = path.join(outDir, `${shot.id}.webm`);
-    // 준비 단계(녹화 전): 로그인 상태 만들기, 첫 화면 띄우기.
-    for (const s of shot.setup ?? []) await runStep(page, s, plan.url);
-    mouse = { x: viewport.width * 0.62, y: viewport.height * 0.58 };
-    await page.mouse.move(mouse.x, mouse.y);
+    // "continue": true면 앞 장면의 페이지를 그대로 이어서 찍는다(입력·결과 상태 유지).
+    // 아니면 장면마다 새 브라우저 컨텍스트에서 시작하므로 필요한 상태는 setup에서 만든다.
+    const reuse = Boolean(shot.continue && page);
+    if (shot.continue && !page) console.warn(`경고 ${shot.id}: 이어 찍을 앞 장면이 없어 새로 시작합니다(--only로 골랐거나 앞 장면이 실패).`);
+    let recording = false;
+    let started = Date.now();
+    try {
+      if (!reuse) {
+        if (context) await context.close().catch(() => {});
+        context = await browser.newContext({
+          viewport,
+          deviceScaleFactor: 1,
+          locale: plan.locale ?? 'ko-KR',
+          timezoneId: plan.timezone ?? 'Asia/Seoul',
+          colorScheme: plan.colorScheme ?? 'light',
+          ...(plan.storageState ? { storageState: plan.storageState } : {}),
+        });
+        await context.addInitScript(CURSOR);
+        page = await context.newPage();
+      }
+      // 준비 단계(녹화 전): 로그인 상태 만들기, 첫 화면 띄우기.
+      for (const s of shot.setup ?? []) await runStep(page, s, plan.url);
+      if (!reuse) {
+        mouse = { x: viewport.width * 0.62, y: viewport.height * 0.58 };
+        await page.mouse.move(mouse.x, mouse.y);
+      }
 
-    const useScreencast = Boolean(page.screencast?.start);
-    if (!useScreencast) throw new Error('page.screencast가 없습니다. Playwright 1.59 이상이 필요합니다.');
-    await page.screencast.start({ path: out, size: viewport, quality: 90 });
-    const started = Date.now();
-    for (const s of shot.steps) await runStep(page, s, plan.url);
-    const target = (durations[shot.id] ?? shot.minSeconds ?? 0) * 1000;
-    const left = target - (Date.now() - started);
-    if (left > 0) await sleep(left + 300);
-    else if (target > 0) console.warn(`경고 ${shot.id}: 녹화가 나레이션보다 ${(-left / 1000).toFixed(1)}초 깁니다. edit.json에서 "fit": "speed"로 맞추거나 trim_start로 앞을 자르세요.`);
-    await page.screencast.stop();
-    await context.close();
-    console.log(`녹화 ${shot.id} ${((Date.now() - started) / 1000).toFixed(1)}초 → ${out}`);
+      if (!page.screencast?.start) throw new Error('page.screencast가 없습니다. Playwright 1.59 이상이 필요합니다.');
+      await page.screencast.start({ path: out, size: viewport, quality: 90 });
+      recording = true;
+      started = Date.now();
+      for (const s of shot.steps) await runStep(page, s, plan.url);
+      const target = (durations[shot.id] ?? shot.minSeconds ?? 0) * 1000;
+      const left = target - (Date.now() - started);
+      if (left > 0) await sleep(left + 300);
+      else if (target > 0) console.warn(`경고 ${shot.id}: 녹화가 나레이션보다 ${(-left / 1000).toFixed(1)}초 깁니다. edit.json에서 "fit": "speed"로 맞추거나 trim_start로 앞을 자르세요.`);
+      await page.screencast.stop();
+      recording = false;
+      console.log(`녹화 ${shot.id} ${((Date.now() - started) / 1000).toFixed(1)}초 → ${out}`);
+    } catch (err) {
+      // 한 장면이 실패해도 나머지 장면은 계속 찍는다. 실패한 장면의 페이지는 버린다.
+      failed.push(shot.id);
+      console.error(`실패 ${shot.id}: ${err.message.split('\n')[0]}`);
+      if (recording) await page.screencast.stop().catch(() => {});
+      if (context) await context.close().catch(() => {});
+      context = null;
+      page = null;
+    }
   }
 } finally {
+  if (context) await context.close().catch(() => {});
   await browser.close();
+}
+if (failed.length) {
+  console.error(`실패한 장면: ${failed.join(' ')} — 고친 뒤 --only ${failed.join(' ')} 로 다시 찍으세요. "continue" 장면은 이어지는 앞 장면부터 같이 고르세요.`);
+  process.exitCode = 1;
 }

@@ -24,7 +24,7 @@ description: 공모전·해커톤 제출을 준비하거나 실제로 제출할 
 - 사용자 PC 세션(Remote Control)에서:
   ```bash
   python <이 스킬 폴더>/scripts/youtube_upload.py video/final.mp4 --title "<작품명> — <한 줄>" \
-    --description-file video/DESCRIPTION.md --privacy unlisted
+    --description-file video/DESCRIPTION.md --thumbnail video/cover.png --privacy unlisted
   ```
   처음 한 번은 사용자가 Google Cloud에서 OAuth 클라이언트(데스크톱)를 만들어 `~/.config/contest-hub/youtube-client.json`에 둬야 한다(스크립트 맨 위 설명). 없으면 STATUS.md "사용자가 할 일"로 올리고 멈춘다.
 - 업로드 뒤 로그인 없이 링크가 재생되는지 다시 확인하고 URL을 SUBMISSION.md와 STATUS.md에 적는다.

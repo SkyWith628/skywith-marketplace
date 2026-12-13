@@ -4,3 +4,7 @@ Thumbs.db
 .DS_Store
 ~$*
 *.tmp
+
+# Python 캐시
+__pycache__/
+*.pyc
