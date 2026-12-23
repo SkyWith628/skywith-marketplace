@@ -1,6 +1,6 @@
 // 글로 적힌 연결이 깨지지 않았는지 확인한다. 실행: node --test
 // 규칙·스킬·에이전트 본문은 서로를 이름으로만 가리키므로, 이름을 바꾸거나 파일을 지워도 오류가 나지 않는다.
-// 외부 사본(floorplan, stack-diagram, cinetic-studio)의 본문은 검사하지 않는다.
+// 외부 사본(floorplan, stack-diagram, cinetic-studio, drawio)의 본문은 검사하지 않는다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const plugin = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'skywith');
-const VENDORED = new Set(['floorplan', 'stack-diagram', 'cinetic-studio']);
+const VENDORED = new Set(['floorplan', 'stack-diagram', 'cinetic-studio', 'drawio']);
 
 const skills = fs.readdirSync(path.join(plugin, 'skills')).filter((d) => fs.existsSync(path.join(plugin, 'skills', d, 'SKILL.md')));
 const agents = fs.readdirSync(path.join(plugin, 'agents')).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3));
@@ -93,4 +93,22 @@ test('참조: 영상 요청 트리거가 cinetic-studio와 contest-video로 나�
   assert.ok(studio.length <= 1024, 'description은 1024자를 넘을 수 없다');
   assert.ok(description('contest-video').includes('cinetic-studio'), 'contest-video 설명에 cinetic-studio 구분이 없다');
   assert.ok(read('cinetic-studio').includes('[skywith patch]'), 'cinetic-studio 안내 패치가 빠졌다');
+});
+
+test('참조: draw.io 스킬의 트리거·패치·고정 버전이 남아 있다', () => {
+  const dir = path.join(plugin, 'skills', 'drawio');
+  const skill = fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf8');
+  const description = skill.match(/^description:\s*(.+?)\r?$/m)[1];
+  for (const trigger of ['draw.io로 그려줘', 'drawio 아키텍처 그림', 'stack-diagram', 'floorplan']) {
+    assert.ok(description.includes(trigger), `drawio 설명에 "${trigger}"가 없다(원본 갱신 때 패치가 빠졌는지 확인)`);
+  }
+  assert.ok(description.length <= 1024, 'description은 1024자를 넘을 수 없다');
+  assert.ok(skill.includes('[skywith patch]'), 'drawio 안내 패치가 빠졌다');
+  assert.ok(!skill.includes('drawio-mcp/main/'), '원격 main 문서를 읽는다. references/로 바꾼다');
+  for (const m of skill.matchAll(/`(references\/[\w-]+\.md)`/g)) {
+    assert.ok(fs.existsSync(path.join(dir, m[1])), `${m[1]}가 없다`);
+  }
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, 'scripts', 'find-shapes.js'), 'utf8'), /drawio-mcp@main/, '도형 목록이 main을 가리킨다');
+  // 원본은 2026-12-21에 AGPL-3.0으로 바뀌었다. 이 사본은 그 직전의 Apache-2.0 커밋이어야 한다.
+  assert.match(fs.readFileSync(path.join(dir, 'LICENSE.txt'), 'utf8'), /Apache License/, '라이선스가 바뀌었다. UPSTREAM.md의 주의를 본다');
 });

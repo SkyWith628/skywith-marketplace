@@ -21,7 +21,7 @@ skywith 가드: `git reset --hard`다. 커밋하지 않은 변경이 사라진�
 | --- | --- |
 | 기간 | 2026.11 |
 | 팀 | 개인 (Windows 2대, Mac 1대에서 사용 중) |
-| 결과 | 가드 2개, 종료 전 검증 훅, 스킬 26개(공모전 12개 포함), 에이전트 2개, 테스트 54개 |
+| 결과 | 가드 2개, 종료 전 검증 훅, 스킬 27개(공모전 12개 포함), 에이전트 2개, 테스트 55개 |
 
 ## Features
 
@@ -105,7 +105,7 @@ force push가 필요한 날도 있어서 무조건 차단하면 결국 가드를
 
 ## Testing
 
-- `node --test` 54개 통과(Windows·Mac 기준, 리눅스는 PowerShell 경로 테스트 1개가 원래 실패). 가드 판정, 종료 전 검증, 그리고 문서 안의 `skywith:<이름>` 참조가 실제 스킬·에이전트를 가리키는지까지 검사합니다.
+- `node --test` 55개 통과(Windows·Mac 기준, 리눅스는 PowerShell 경로 테스트 1개가 원래 실패). 가드 판정, 종료 전 검증, 그리고 문서 안의 `skywith:<이름>` 참조가 실제 스킬·에이전트를 가리키는지까지 검사합니다.
 - 이 레포에도 `.claude/verify.json`이 있어서, 규칙이나 스킬을 고친 턴이 끝날 때 위 테스트가 자동으로 돕니다.
 
 ## Limitations
@@ -118,4 +118,4 @@ force push가 필요한 날도 있어서 무조건 차단하면 결국 가드를
 ## Documentation
 
 - 스킬·에이전트·훅별 설명과 기기별 추가 설정(`HANDOFF_DIR`, 갱신): [skywith/README.md](skywith/README.md)
-- `skills/floorplan`, `skills/stack-diagram`, `skills/cinetic-studio`는 외부 MIT 프로젝트의 사본이며 출처는 각 폴더의 `UPSTREAM.md`에 있습니다.
+- `skills/floorplan`, `skills/stack-diagram`, `skills/cinetic-studio`는 외부 MIT 프로젝트의, `skills/drawio`는 Apache-2.0 프로젝트(draw.io 공식)의 사본이며 출처는 각 폴더의 `UPSTREAM.md`에 있습니다.
