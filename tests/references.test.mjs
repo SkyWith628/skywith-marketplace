@@ -1,6 +1,6 @@
 // 글로 적힌 연결이 깨지지 않았는지 확인한다. 실행: node --test
 // 규칙·스킬·에이전트 본문은 서로를 이름으로만 가리키므로, 이름을 바꾸거나 파일을 지워도 오류가 나지 않는다.
-// 외부 사본(floorplan, stack-diagram)의 본문은 검사하지 않는다.
+// 외부 사본(floorplan, stack-diagram, cinetic-studio)의 본문은 검사하지 않는다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const plugin = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'skywith');
-const VENDORED = new Set(['floorplan', 'stack-diagram']);
+const VENDORED = new Set(['floorplan', 'stack-diagram', 'cinetic-studio']);
 
 const skills = fs.readdirSync(path.join(plugin, 'skills')).filter((d) => fs.existsSync(path.join(plugin, 'skills', d, 'SKILL.md')));
 const agents = fs.readdirSync(path.join(plugin, 'agents')).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3));
@@ -81,4 +81,16 @@ test('참조: 전역 규칙의 트리거가 모두 스킬로 이어진다', () =
   const rules = fs.readFileSync(path.join(plugin, 'rules', 'AGENTS.md'), 'utf8');
   const refs = [...rules.matchAll(/skywith:([a-z][a-z0-9-]*)/g)].map((m) => m[1]);
   assert.ok(refs.length >= 5, '전역 규칙에서 참조를 찾지 못했다(정규식이나 표기 방식이 바뀌었는지 확인)');
+});
+
+test('참조: 영상 요청 트리거가 cinetic-studio와 contest-video로 나뉜다', () => {
+  const read = (s) => fs.readFileSync(path.join(plugin, 'skills', s, 'SKILL.md'), 'utf8');
+  const description = (s) => read(s).match(/^description:\s*(.+?)\r?$/m)[1];
+  const studio = description('cinetic-studio');
+  for (const trigger of ['영상 만들어줘', '홍보영상', 'contest-video']) {
+    assert.ok(studio.includes(trigger), `cinetic-studio 설명에 "${trigger}"가 없다(원본 갱신 때 패치가 빠졌는지 확인)`);
+  }
+  assert.ok(studio.length <= 1024, 'description은 1024자를 넘을 수 없다');
+  assert.ok(description('contest-video').includes('cinetic-studio'), 'contest-video 설명에 cinetic-studio 구분이 없다');
+  assert.ok(read('cinetic-studio').includes('[skywith patch]'), 'cinetic-studio 안내 패치가 빠졌다');
 });
