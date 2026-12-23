@@ -40,7 +40,7 @@
 | 도메인 | `ai-ml`, `llm-agent`, `deploy` |
 | 워크플로 | `dgaja`(드가자), `shimai`(시마이), `portfolio`, `blog`, `project-init`, `agent-dashboard`(관제실) |
 | 공모전 | `contest-kickoff`(대회 시작) → `contest-rules`(공고 정리) → `contest-research`(벤치마킹) → `contest-topic`(주제 추천) → `contest-plan`(설계·일정) → `contest-video`(데모 영상) · `contest-voice`(내 목소리 나레이션) → `contest-writeup`(제출 문서) → `contest-judge`(모의 심사) → `contest-submit`(점검·업로드·제출) → `contest-retro`(회고). 공통 규칙은 `contest-kit` |
-| 외부 사본 | `stack-diagram`(스택 구조 그림, [caru-ini/stack-diagram](https://github.com/caru-ini/stack-diagram) v0.8.0, MIT), `floorplan`(코드베이스 지도·Health check, [haydenschmitty/floorplan](https://github.com/haydenschmitty/floorplan) v0.11.0, MIT) — 출처·주의·갱신 방법은 각 폴더의 `UPSTREAM.md` |
+| 외부 사본 | `stack-diagram`(스택 구조 그림, [caru-ini/stack-diagram](https://github.com/caru-ini/stack-diagram) v0.8.0, MIT), `floorplan`(코드베이스 지도·Health check, [haydenschmitty/floorplan](https://github.com/haydenschmitty/floorplan) v0.11.0, MIT), `cinetic-studio`(홍보·제품 영상, [Leonxlnx/cinetic](https://github.com/Leonxlnx/cinetic) v3.0.0, MIT) — 출처·주의·갱신 방법은 각 폴더의 `UPSTREAM.md` |
 
 트리거 단어("드가자", "시마이" 등)는 각 스킬의 description으로 동작하므로 평소 말투 그대로 쓰면 된다.
 
